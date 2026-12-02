@@ -480,8 +480,6 @@ ggplot(tmp, aes(Species, NLL, fill = Species)) +
   scale_y_log10() + 
   ylab('Negative Log-Likelihood') + 
   theme(legend.position = 'none')
-#> Warning: Removed 11 rows containing non-finite outside the scale range
-#> (`stat_boxplot()`).
 ```
 
 ![](arf_files/figure-html/conditional-1.png)

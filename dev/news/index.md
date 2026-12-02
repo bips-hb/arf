@@ -49,6 +49,16 @@
   parent’s daemons and use the `foreach` path; forcing
   `options(arf.backend = "mirai")` there errors with an explanation
 - Fix [`lik()`](https://bips-hb.github.io/arf/dev/reference/lik.md)
+  returning `Inf` or `-Inf` for queries with many variables, even with
+  `log = TRUE` ([\#74](https://github.com/bips-hb/arf/issues/74)).
+  Likelihoods are now computed on the log scale throughout, and
+  truncated normal densities stay exact far in the tails, where
+  [`truncnorm::dtruncnorm()`](https://rdrr.io/pkg/truncnorm/man/dtruncnorm.html)
+  falls back to a uniform density. Rows outside every leaf’s finite
+  support still get `-Inf`, but rows far out under unbounded edge leaves
+  (`finite_bounds = "no"`) now get their exact, very negative
+  log-likelihood.
+- Fix [`lik()`](https://bips-hb.github.io/arf/dev/reference/lik.md)
   overestimating likelihoods for mixed (continuous and categorical)
   queries: leaves where one variable block had zero density contributed
   the other block’s density instead of zero, so values were too high and
