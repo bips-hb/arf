@@ -1,0 +1,19 @@
+#include <R.h>
+#include <Rinternals.h>
+#include <R_ext/Rdynload.h>
+
+SEXP C_arf_rtruncnorm(SEXP a, SEXP b, SEXP mu, SEXP sigma);
+SEXP C_arf_log_truncnorm_const(SEXP a, SEXP b, SEXP mu, SEXP sigma);
+SEXP C_arf_log_dtruncnorm(SEXP x, SEXP a, SEXP b, SEXP mu, SEXP sigma, SEXP lognorm);
+
+static const R_CallMethodDef CallEntries[] = {
+  {"C_arf_rtruncnorm", (DL_FUNC) &C_arf_rtruncnorm, 4},
+  {"C_arf_log_truncnorm_const", (DL_FUNC) &C_arf_log_truncnorm_const, 4},
+  {"C_arf_log_dtruncnorm", (DL_FUNC) &C_arf_log_dtruncnorm, 6},
+  {NULL, NULL, 0}
+};
+
+void R_init_arf(DllInfo *dll) {
+  R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
+  R_useDynamicSymbols(dll, FALSE);
+}

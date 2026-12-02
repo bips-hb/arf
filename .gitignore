@@ -16,3 +16,6 @@ branch/
 /Meta/
 .scratch/
 TODO.md
+src/*.o
+src/*.so
+src/*.dll

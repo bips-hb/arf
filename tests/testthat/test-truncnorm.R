@@ -6,13 +6,17 @@ log_const_ref <- function(a, b, mu, sigma) {
   peak + log(stats::integrate(f, a, b, rel.tol = 1e-12)$value)
 }
 
-test_that("log1mexp is accurate at both ends", {
-  x <- c(1e-20, 1e-8, 0.1, log(2), 1, 10, 50)
-  # Small x: log(x) + log(1 - x/2 + x^2/6), from the series of 1 - exp(-x)
-  small <- function(x) log(x) + log1p(-x / 2 + x^2 / 6)
-  expected <- c(small(1e-20), small(1e-8), log(-expm1(-0.1)), log(0.5), log1p(-exp(-1)), log1p(-exp(-10)), -exp(-50))
-  expect_equal(arf_log1mexp(x), expected, tolerance = 1e-14)
-  expect_equal(arf_log1mexp(c(0, Inf)), c(-Inf, 0))
+test_that("log normalizer is accurate for very narrow and very wide intervals", {
+  # Narrow: the tail difference cancels, P ~ w * dnorm(midpoint)
+  for (w in c(1e-12, 1e-8, 1e-4)) {
+    w1 <- (1 + w) - 1 # the width the doubles actually span
+    expect_equal(arf_log_truncnorm_const(1, 1 + w, 0, 1), log(stats::dnorm(1 + w1 / 2) * w1), tolerance = 1e-9)
+    expect_equal(arf_log_truncnorm_const(30, 30 + w, 0, 1), log_const_ref(30, 30 + w, 0, 1), tolerance = 1e-9)
+  }
+  # Just past the midpoint rule's range, the tail difference takes over
+  expect_equal(arf_log_truncnorm_const(1, 1.002, 0, 1), log_const_ref(1, 1.002, 0, 1), tolerance = 1e-9)
+  # Wide: P = 1 - (tiny tails), where log(-expm1()) would round to 0 badly
+  expect_equal(arf_log_truncnorm_const(-40, 10, 0, 1), stats::pnorm(10, log.p = TRUE), tolerance = 1e-14)
 })
 
 test_that("log normalizer matches truncnorm in the bulk", {
@@ -135,4 +139,38 @@ test_that("sampler recycles parameters and handles degenerate intervals", {
   expect_true(all(x[c(1, 3)] >= 0 & x[c(1, 3)] <= 1))
   expect_true(all(x[c(2, 4)] >= 10 & x[c(2, 4)] <= 11))
   expect_equal(arf_rtruncnorm(3, 2, 2, 0, 1), rep(2, 3))
+})
+
+test_that("C sampler matches its R reference draw for draw", {
+  # The R implementation the C code ports: one uniform per draw, in order
+  r_ref <- function(n, a, b, mu, sigma) {
+    left <- b <= mu
+    near <- ifelse(
+      left,
+      stats::pnorm(b, mu, sigma, log.p = TRUE),
+      stats::pnorm(a, mu, sigma, lower.tail = FALSE, log.p = TRUE)
+    )
+    far <- ifelse(
+      left,
+      stats::pnorm(a, mu, sigma, log.p = TRUE),
+      stats::pnorm(b, mu, sigma, lower.tail = FALSE, log.p = TRUE)
+    )
+    lp <- near + log1p(stats::runif(n) * expm1(far - near))
+    x <- ifelse(
+      left,
+      stats::qnorm(lp, mu, sigma, log.p = TRUE),
+      stats::qnorm(lp, mu, sigma, lower.tail = FALSE, log.p = TRUE)
+    )
+    pmin(pmax(x, a), b)
+  }
+  set.seed(10)
+  n <- 2000
+  a <- stats::rnorm(n, sd = 5)
+  b <- a + stats::rexp(n)
+  mu <- stats::rnorm(n, sd = 5)
+  sigma <- stats::rexp(n) + 0.05
+  set.seed(11)
+  ref <- r_ref(n, a, b, mu, sigma)
+  set.seed(11)
+  expect_identical(arf_rtruncnorm(n, a, b, mu, sigma), ref)
 })
