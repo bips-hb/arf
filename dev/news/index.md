@@ -70,6 +70,17 @@
   - Fix [`lik()`](https://bips-hb.github.io/arf/dev/reference/lik.md)
     erroring on purely categorical queries with duplicate rows and no
     `arf` (“column name ‘obs’ is not found”)
+- Fix [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md)
+  and [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md)
+  dropping all-NA evidence rows that come last
+  (`evidence_row_mode = "separate"`), and erroring when a `stepsize`
+  chunk consists only of all-NA rows
+- Fix [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md)
+  and [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md)
+  erroring with `evidence_row_mode = "or"`, `nomatch = "na"` and
+  evidence that no leaf can satisfy: they now return NA rows
+- [`forde()`](https://bips-hb.github.io/arf/dev/reference/forde.md) on a
+  single-tree forest no longer selects a parallel backend or reports one
 
 ## arf 0.2.5
 

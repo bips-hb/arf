@@ -58,6 +58,10 @@
 <ul><li>Fix <code><a href="../reference/lik.html">lik()</a></code> assigning a repeated factor pattern the likelihood of the preceding row rather than of its match</li>
 <li>Fix <code><a href="../reference/lik.html">lik()</a></code> erroring on purely categorical queries with duplicate rows and no <code>arf</code> (“column name ‘obs’ is not found”)</li>
 </ul></li>
+<li>Fix <code><a href="../reference/forge.html">forge()</a></code> and <code><a href="../reference/expct.html">expct()</a></code> dropping all-NA evidence rows that come last (<code>evidence_row_mode = "separate"</code>), and erroring when a <code>stepsize</code> chunk consists only of all-NA rows</li>
+<li>Fix <code><a href="../reference/forge.html">forge()</a></code> and <code><a href="../reference/expct.html">expct()</a></code> erroring with <code>evidence_row_mode = "or"</code>, <code>nomatch = "na"</code> and evidence that no leaf can satisfy: they now return NA rows</li>
+<li>
+<code><a href="../reference/forde.html">forde()</a></code> on a single-tree forest no longer selects a parallel backend or reports one</li>
 </ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.2.5" id="arf-025">arf 0.2.5<a class="anchor" aria-label="anchor" href="#arf-025"></a></h2><p class="text-muted">CRAN release: 2026-09-21</p>
