@@ -25,15 +25,15 @@
 #' \code{doParallel}, \code{doFuture}). The \code{"mirai"} backend uses
 #' \code{mirai} daemons and shares large read-only inputs (training data,
 #' forest, learned parameters) across workers via \code{mori}, so workers do
-#' not each copy them. In our benchmarks (n = 20000, 200 trees, up to 16
-#' workers) run time was similar between the backends, though on a cold daemon
-#' pool \code{"mirai"} can be noticeably slower. The memory benefit is largest
-#' for the tree-parallel operations (\code{\link{forde}},
-#' \code{\link{adversarial_rf}}) on large forests with many workers: at 16
-#' workers peak memory was about 30 percent lower for \code{forde} and about
-#' half for \code{adversarial_rf}. Expect smaller gains on smaller problems,
-#' where the daemon pool's fixed overhead can outweigh the sharing, so prefer
-#' \code{"mirai"} at scale and either backend otherwise.
+#' not each copy them. In our benchmarks (n = 10000 and 50000, 200 trees, up
+#' to 16 workers) the memory benefit was largest for the tree-parallel
+#' operations on the larger data: with 4 to 16 workers peak memory was about
+#' 20 to 30 percent lower for \code{\link{forde}} and about half for
+#' \code{\link{adversarial_rf}}. Run time was similar between the backends,
+#' except that \code{forde} took 10 to 70 percent longer on \code{"mirai"}, and
+#' a cold daemon pool adds start-up time. On smaller problems the daemon pool's
+#' fixed overhead can outweigh the sharing, so prefer \code{"mirai"} when
+#' memory is the constraint and either backend otherwise.
 #' Daemons started via \code{future.mirai} (e.g.
 #' \code{plan(future.mirai::mirai_multisession)}) are detected like any other
 #' mirai daemons, so futureverse users get the \code{"mirai"} backend
