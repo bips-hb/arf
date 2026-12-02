@@ -908,6 +908,28 @@ test_that("history replaces a re-run configuration instead of duplicating it", {
   expect_equal(nrow(h2), 2L)
 })
 
+test_that("history replaces a re-run configuration measured on another host", {
+  path <- file.path(tempdir(), paste0("hist-host-", Sys.getpid(), ".csv"))
+  on.exit(unlink(path), add = TRUE)
+  mk <- function(ts, mb, host) {
+    .bench_fake(list(
+      ref = "cran-0.2.5",
+      peak_mb = mb + 200,
+      floor_mb = 200,
+      peak_delta_mb = mb,
+      mem_reps = 3L,
+      time_median = 1.5,
+      digest = "a",
+      host = host,
+      timestamp = ts
+    ))
+  }
+  bench_history_append(mk("2026-10-01T00:00:00", 100, "node01"), path)
+  h <- bench_history_append(mk("2026-10-02T00:00:00", 120, "node02"), path)
+  expect_equal(nrow(h), 1L)
+  expect_equal(h$host, "node02")
+})
+
 test_that("history refuses rows that measured nothing", {
   path <- file.path(tempdir(), paste0("hist3-", Sys.getpid(), ".csv"))
   on.exit(unlink(path), add = TRUE)
@@ -1015,12 +1037,14 @@ test_that("a cell with no timing of its own falls back to its class, then the ca
 
 test_that("refs that install the same package content are measured once", {
   # A bench-only branch is the same arf as its base, and running both doubles
-  # a cluster run to prove 0.0%.
-  expect_equal(bench_resolve_refs(c("HEAD", "main")), "main")
-  # The baseline survives the collapse: dropping "main" would leave
+  # a cluster run to prove 0.0%. HEAD~0 stands in for that base, so the test
+  # does not depend on how far this branch is from main.
+  expect_equal(bench_resolve_refs(c("HEAD~0", "HEAD"), baseline = "HEAD"), "HEAD")
+  # The baseline survives the collapse: dropping it would leave
   # bench_deltas() with no baseline to compare against.
-  expect_true("main" %in% bench_resolve_refs(c("HEAD", "main", "cran:0.2.5")))
-  expect_length(bench_resolve_refs(c("HEAD", "main", "cran:0.2.5")), 2L)
+  kept <- bench_resolve_refs(c("HEAD~0", "HEAD", "cran:0.2.5"), baseline = "HEAD")
+  expect_true("HEAD" %in% kept)
+  expect_length(kept, 2L)
 })
 
 test_that("a damaged timings file costs the fallback, not the run", {

@@ -309,7 +309,8 @@ bench_history_append <- function(rows, path = "bench/history.csv") {
   }
   added <- nrow(keep)
   keep <- .bench_bind_old(keep, path)
-  # Newest row per configuration, or the trend panel draws a zig-zag.
+  # Newest row per configuration, or the trend panel draws a zig-zag. Not per
+  # host: a rerun lands on whatever node is free and must replace the old row.
   keep <- .bench_newest_by(
     keep,
     key = c(
@@ -324,7 +325,6 @@ bench_history_append <- function(rows, path = "bench/history.csv") {
       "rowmode",
       "n_evidence",
       "n_synth",
-      "host",
       "metric"
     ),
     stamp = "timestamp",
