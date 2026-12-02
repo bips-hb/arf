@@ -132,17 +132,6 @@ prep_x <- function(x, verbose = TRUE) {
 }
 
 
-#' Post-process data
-#'
-#' This function prepares output data for forge.
-#'
-#' @param x Input data.frame.
-#' @param params Circuit parameters learned via \code{\link{forde}}.
-#' @param round Round continuous variables to their respective maximum precision in the real data set?
-#'
-#' @import data.table
-#' @keywords internal
-
 # n all-NA rows of the given columns, typed like the training data, for
 # evidence that nothing can satisfy
 arf_na_rows <- function(params, n, round, cols = params$meta$variable) {
@@ -153,6 +142,17 @@ arf_na_rows <- function(params, n, round, cols = params$meta$variable) {
   }))
   post_x(x, params, round)
 }
+
+#' Post-process data
+#'
+#' This function prepares output data for forge.
+#'
+#' @param x Input data.frame.
+#' @param params Circuit parameters learned via \code{\link{forde}}.
+#' @param round Round continuous variables to their respective maximum precision in the real data set?
+#'
+#' @import data.table
+#' @keywords internal
 
 post_x <- function(x, params, round = TRUE) {
   # To avoid data.table check issues
