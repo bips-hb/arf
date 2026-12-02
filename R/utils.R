@@ -143,6 +143,17 @@ prep_x <- function(x, verbose = TRUE) {
 #' @import data.table
 #' @keywords internal
 
+# n all-NA rows of the given columns, typed like the training data, for
+# evidence that nothing can satisfy
+arf_na_rows <- function(params, n, round, cols = params$meta$variable) {
+  variable <- NULL
+  meta <- params$meta[variable %in% cols]
+  x <- as.data.table(lapply(stats::setNames(meta$class, meta$variable), function(cl) {
+    if (grepl("factor|ordered", cl)) rep(NA_character_, n) else rep(NA_real_, n)
+  }))
+  post_x(x, params, round)
+}
+
 post_x <- function(x, params, round = TRUE) {
   # To avoid data.table check issues
   variable <- val <- NULL
@@ -265,7 +276,10 @@ cforde <- function(
   if (row_mode == "or") {
     nconds <- nconds_conditioned <- condition_long[, max(c_idx)]
   } else {
-    nconds <- condition_long[, max(c_idx)]
+    # From the evidence, not the long format: all-NA rows have no long rows,
+    # so trailing ones would otherwise be dropped
+    is_long <- ncol(evidence) == 5 && all(names(evidence) == c("c_idx", "variable", "min", "max", "val"))
+    nconds <- if (is_long) condition_long[, max(c_idx)] else nrow(evidence)
     nconds_conditioned <- condition_long[, uniqueN(c_idx)]
   }
 
@@ -411,7 +425,8 @@ cforde <- function(
         if (nomatch == "force") {
           cvg_new[, cvg := 1 / .N]
         } else {
-          cvg_new[, cvg := NA]
+          # No leaf survives; the or-mode block below adds a single NA leaf
+          cvg_new <- cvg_new[0]
         }
         if (verbose) {
           wrn <- "All leaves have zero likelihood. This is probably because evidence contains an (almost) impossible combination."
@@ -467,7 +482,9 @@ cforde <- function(
   forest_new <- rbind(forest_new, forest_new_noleaf, fill = TRUE)
   if (row_mode == "or") {
     if (forest_new[, all(is.na(f_idx))]) {
-      forest_new[is.na(f_idx), cvg := 1 / .N]
+      # "or" is one condition: one NA leaf, so callers return NA rows rather
+      # than one draw per evidence row
+      forest_new <- forest_new[1][, cvg := 1]
     } else {
       forest_new[is.na(f_idx), cvg := 0]
     }

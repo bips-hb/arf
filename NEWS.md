@@ -14,6 +14,9 @@
 * Fix `lik()` overestimating likelihoods for mixed (continuous and categorical) queries: leaves where one variable block had zero density contributed the other block's density instead of zero, so values were too high and batch-dependent, and the `arf` path disagreed with the slower path (#72)
   * Fix `lik()` assigning a repeated factor pattern the likelihood of the preceding row rather than of its match
   * Fix `lik()` erroring on purely categorical queries with duplicate rows and no `arf` ("column name 'obs' is not found")
+* Fix `forge()` and `expct()` dropping all-NA evidence rows that come last (`evidence_row_mode = "separate"`), and erroring when a `stepsize` chunk consists only of all-NA rows
+* Fix `forge()` and `expct()` erroring with `evidence_row_mode = "or"`, `nomatch = "na"` and evidence that no leaf can satisfy: they now return NA rows
+* `forde()` on a single-tree forest no longer selects a parallel backend or reports one
 
 # arf 0.2.5
 
