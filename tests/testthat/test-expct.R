@@ -92,3 +92,23 @@ test_that("if nomatch='na', return NA", {
   )
   expect_true(all(is.na(x_synth[, -1]) & x_synth$Sepal.Length == 100))
 })
+
+test_that("interval evidence on the queried variable gives a mean inside the interval", {
+  set.seed(1)
+  arf_i <- adversarial_rf(iris, num_trees = 20, parallel = FALSE, verbose = FALSE)
+  psi_i <- forde(arf_i, iris, parallel = FALSE)
+  e <- expct(psi_i, query = "Sepal.Length", evidence = data.frame(Sepal.Length = c(">7", "<5")), parallel = FALSE)
+  expect_gt(e$Sepal.Length[1], 7)
+  expect_lt(e$Sepal.Length[2], 5)
+  # Agrees with the mean of conditional draws from the same model
+  x <- forge(psi_i, n_synth = 2e4, evidence = data.frame(Sepal.Length = ">7"), parallel = FALSE)
+  expect_equal(e$Sepal.Length[1], mean(x$Sepal.Length), tolerance = 5 * stats::sd(x$Sepal.Length) / sqrt(2e4) / 7)
+})
+
+test_that("unif leaves give midpoint expectations, not zero", {
+  set.seed(1)
+  arf_u <- adversarial_rf(iris, num_trees = 20, parallel = FALSE, verbose = FALSE)
+  psi_u <- forde(arf_u, iris, family = "unif", finite_bounds = "local", parallel = FALSE)
+  e <- expct(psi_u, parallel = FALSE)
+  expect_equal(unlist(e[, 1:4]), colMeans(iris[, 1:4]), tolerance = 0.05)
+})
