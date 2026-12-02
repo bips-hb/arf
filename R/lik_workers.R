@@ -22,21 +22,16 @@ arf_lik_fold <- function(fold, params, x, factor_cols, leaves, omega, preds, bat
       id.vars = 'obs',
       variable.factor = FALSE
     )
-    # The normalizer is a per-leaf constant: compute it before the merge, not per obs
-    cnt <- params$cnt[f_idx %in% leaves]
-    if (fam == 'truncnorm') {
-      cnt[, lognorm := arf_log_truncnorm_const(min, max, mu, sigma)]
-    }
+    # lik() already cut params$cnt to the weighted leaves and added `lognorm`
     if (!has_arf) {
-      psi_cnt <- merge(cnt, x_long, by = 'variable', sort = FALSE, allow.cartesian = TRUE)
+      psi_cnt <- merge(params$cnt, x_long, by = 'variable', sort = FALSE, allow.cartesian = TRUE)
       rm(x_long)
     } else {
       preds_cnt <- merge(preds[f_idx %in% leaves], x_long, by = 'obs', sort = FALSE, allow.cartesian = TRUE)
       rm(x_long)
-      psi_cnt <- merge(cnt, preds_cnt, by = c('f_idx', 'variable'), sort = FALSE)
+      psi_cnt <- merge(params$cnt, preds_cnt, by = c('f_idx', 'variable'), sort = FALSE)
       rm(preds_cnt)
     }
-    rm(cnt)
     if (fam == 'truncnorm') {
       psi_cnt[, lik := arf_log_dtruncnorm(value, min, max, mu, sigma, lognorm = lognorm)]
     } else if (fam == 'unif') {
