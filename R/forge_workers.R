@@ -24,7 +24,7 @@ arf_forge_step <- function(
   # To avoid data.table check issues
   tree <- cvg <- leaf <- idx <- family <- mu <- sigma <- prob <- dat <-
     variable <- relation <- wt <- j <- f_idx <- val <- . <- step_x <- c_idx <-
-      f_idx_uncond <- N <- I <- V1 <- min <- max <- NA_share <- NULL
+      f_idx_uncond <- N <- I <- V1 <- min <- max <- NA_share <- tn_left <- tn_near <- tn_d <- NULL
 
   # Prepare the event space
   if (is.null(evidence) || (ncol(evidence) == 2 && all(colnames(evidence) == c("f_idx", "wt")))) {
@@ -98,17 +98,30 @@ arf_forge_step <- function(
       }
       psi_cond[, prob := NULL]
     }
+    # Sampler constants once per drawn leaf rather than per draw
+    cnt_drawn <- params$cnt[f_idx %in% omega$f_idx_uncond]
+    if (fam == 'truncnorm') {
+      cnt_drawn[, c("tn_left", "tn_near", "tn_d") := arf_truncnorm_tails(min, max, mu, sigma)]
+      # Evidence narrows leaf bounds, so conditioned rows get their own
+      if (nrow(psi_cond) > 0) {
+        psi_cond[is.na(val), c("tn_left", "tn_near", "tn_d") := arf_truncnorm_tails(min, max, mu, sigma)]
+      }
+    }
     psi <- unique(
       rbind(
         psi_cond,
-        merge(omega, params$cnt, by.x = 'f_idx_uncond', by.y = 'f_idx', sort = FALSE, allow.cartesian = TRUE)[,
+        merge(omega, cnt_drawn, by.x = 'f_idx_uncond', by.y = 'f_idx', sort = FALSE, allow.cartesian = TRUE)[,
           val := NA_real_
-        ]
+        ],
+        fill = TRUE
       ),
       by = c("idx", "variable")
     )
     if (fam == 'truncnorm') {
-      psi[is.na(val), val := truncnorm::rtruncnorm(.N, a = min, b = max, mean = mu, sd = sigma)]
+      psi[
+        is.na(val),
+        val := arf_rtruncnorm(.N, min, max, mu, sigma, tails = list(left = tn_left, near = tn_near, d = tn_d))
+      ]
       psi[is.na(val), val := mu]
     } else if (fam == 'unif') {
       psi[is.na(val), val := stats::runif(.N, min = min, max = max)]
