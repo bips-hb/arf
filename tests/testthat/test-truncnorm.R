@@ -48,6 +48,7 @@ test_that("log normalizer handles infinite bounds", {
 })
 
 test_that("log density matches truncnorm in the bulk, -Inf outside the support", {
+  skip_if_not_installed("truncnorm")
   set.seed(4)
   a <- stats::rnorm(50)
   b <- a + stats::rexp(50)
@@ -78,4 +79,60 @@ test_that("a precomputed normalizer gives the same density", {
     arf_log_dtruncnorm(x, -1, 2, 0.5, 1.5, lognorm = lognorm),
     arf_log_dtruncnorm(x, -1, 2, 0.5, 1.5)
   )
+})
+
+# Reference mean by quadrature, scaled like log_const_ref()
+mean_ref <- function(a, b, mu, sigma) {
+  peak <- stats::dnorm(min(max(mu, a), b), mu, sigma, log = TRUE)
+  f <- function(y) exp(stats::dnorm(y, mu, sigma, log = TRUE) - peak)
+  num <- stats::integrate(function(y) y * f(y), a, b, rel.tol = 1e-12)$value
+  num / stats::integrate(f, a, b, rel.tol = 1e-12)$value
+}
+
+test_that("truncated mean matches truncnorm in the bulk", {
+  skip_if_not_installed("truncnorm")
+  set.seed(5)
+  a <- stats::rnorm(50)
+  b <- a + stats::rexp(50)
+  mu <- stats::runif(50, a, b)
+  sigma <- (b - a) * stats::runif(50, 0.2, 2)
+  expect_equal(arf_etruncnorm(a, b, mu, sigma), truncnorm::etruncnorm(a, b, mu, sigma), tolerance = 1e-10)
+  expect_equal(arf_etruncnorm(-Inf, Inf, 2, 3), 2)
+  expect_equal(arf_etruncnorm(0, Inf, 0, 1), sqrt(2 / pi))
+})
+
+test_that("truncated mean is exact where truncnorm returns the midpoint", {
+  # truncnorm::etruncnorm(20, 22, 0, 1) is 21
+  for (ab in list(c(20, 22), c(-22, -20), c(38, 39))) {
+    expect_equal(arf_etruncnorm(ab[1], ab[2], 0, 1), mean_ref(ab[1], ab[2], 0, 1), tolerance = 1e-9)
+  }
+})
+
+test_that("sampler draws from the truncated normal in the bulk", {
+  skip_if_not_installed("truncnorm")
+  set.seed(6)
+  for (p in list(c(-1, 2, 0.5, 1), c(-Inf, 0, 1, 2), c(1, Inf, 0, 0.5), c(-3, -2, 0, 1))) {
+    x <- arf_rtruncnorm(5000, p[1], p[2], p[3], p[4])
+    expect_true(all(x >= p[1] & x <= p[2]))
+    ks <- stats::ks.test(x, function(q) truncnorm::ptruncnorm(q, p[1], p[2], p[3], p[4]))
+    expect_gt(ks$p.value, 0.001)
+  }
+})
+
+test_that("sampler stays inside far-tail intervals with the right mean", {
+  set.seed(7)
+  for (ab in list(c(20, 22), c(-22, -20), c(38, 39))) {
+    x <- arf_rtruncnorm(5000, ab[1], ab[2], 0, 1)
+    expect_true(all(is.finite(x) & x >= ab[1] & x <= ab[2]))
+    # Within 5 standard errors of the exact mean
+    expect_lt(abs(mean(x) - mean_ref(ab[1], ab[2], 0, 1)), 5 * stats::sd(x) / sqrt(5000))
+  }
+})
+
+test_that("sampler recycles parameters and handles degenerate intervals", {
+  set.seed(8)
+  x <- arf_rtruncnorm(4, a = c(0, 10), b = c(1, 11), mu = 0, sigma = 1)
+  expect_true(all(x[c(1, 3)] >= 0 & x[c(1, 3)] <= 1))
+  expect_true(all(x[c(2, 4)] >= 10 & x[c(2, 4)] <= 11))
+  expect_equal(arf_rtruncnorm(3, 2, 2, 0, 1), rep(2, 3))
 })

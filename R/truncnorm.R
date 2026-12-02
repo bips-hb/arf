@@ -37,3 +37,42 @@ arf_log_dtruncnorm <- function(x, a, b, mu, sigma, lognorm = arf_log_truncnorm_c
   out[x < a | x > b] <- -Inf
   out
 }
+
+# Mean of the truncated normal, mu + sigma * (phi(alpha) - phi(beta)) / Z with
+# Z from the log normalizer, so far-tail intervals keep their location.
+arf_etruncnorm <- function(a, b, mu, sigma) {
+  lz <- arf_log_truncnorm_const(a, b, mu, sigma)
+  da <- stats::dnorm((a - mu) / sigma, log = TRUE) - lz
+  db <- stats::dnorm((b - mu) / sigma, log = TRUE) - lz
+  out <- mu + sigma * (exp(da) - exp(db))
+  # Rounding can push a very narrow far-tail interval's mean past its bounds
+  pmin(pmax(out, a), b)
+}
+
+# Inverse-CDF sampler on the log scale. Like the normalizer, it inverts the
+# small tail (lower when b <= mu, else upper), so draws stay inside [a, b] where
+# pnorm() saturates; qnorm(log.p = TRUE) stays accurate far beyond that.
+arf_rtruncnorm <- function(n, a, b, mu, sigma) {
+  a <- rep_len(a, n)
+  b <- rep_len(b, n)
+  mu <- rep_len(mu, n)
+  sigma <- rep_len(sigma, n)
+  u <- stats::runif(n)
+  out <- numeric(n)
+  left <- b <= mu
+  if (any(left)) {
+    i <- which(left)
+    lb <- stats::pnorm(b[i], mu[i], sigma[i], log.p = TRUE)
+    la <- stats::pnorm(a[i], mu[i], sigma[i], log.p = TRUE)
+    lp <- lb + log1p((1 - u[i]) * expm1(la - lb))
+    out[i] <- stats::qnorm(lp, mu[i], sigma[i], log.p = TRUE)
+  }
+  if (!all(left)) {
+    i <- which(!left)
+    la <- stats::pnorm(a[i], mu[i], sigma[i], lower.tail = FALSE, log.p = TRUE)
+    lb <- stats::pnorm(b[i], mu[i], sigma[i], lower.tail = FALSE, log.p = TRUE)
+    lp <- la + log1p(u[i] * expm1(lb - la))
+    out[i] <- stats::qnorm(lp, mu[i], sigma[i], lower.tail = FALSE, log.p = TRUE)
+  }
+  pmin(pmax(out, a), b)
+}
