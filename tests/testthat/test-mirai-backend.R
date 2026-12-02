@@ -396,3 +396,14 @@ test_that("mirai backend is never selected inside a forked child", {
   expect_identical(res[["conns"]], "0")
   expect_match(res[["forced"]], "forked worker")
 })
+
+test_that("a single-tree forest runs forde() without choosing a backend", {
+  seen <- logical()
+  local_mocked_bindings(arf_select_backend = function(parallel) {
+    seen <<- c(seen, isTRUE(parallel))
+    "sequential"
+  })
+  a1 <- adversarial_rf(iris, num_trees = 1, parallel = FALSE, verbose = FALSE)
+  forde(a1, iris, parallel = TRUE)
+  expect_false(any(seen))
+})

@@ -27,7 +27,9 @@ arf_forge_step <- function(
       f_idx_uncond <- N <- I <- V1 <- min <- max <- NA_share <- tn_left <- tn_near <- tn_d <- NULL
 
   # Prepare the event space
-  if (is.null(evidence) || (ncol(evidence) == 2 && all(colnames(evidence) == c("f_idx", "wt")))) {
+  # Evidence may be leaf weights (f_idx, wt) rather than conditions
+  leaf_weights <- !is.null(evidence) && ncol(evidence) == 2 && all(colnames(evidence) == c("f_idx", "wt"))
+  if (is.null(evidence) || leaf_weights) {
     cparams <- NULL
   } else {
     # Call cforde with part of the evidence for this step
@@ -41,8 +43,9 @@ arf_forge_step <- function(
   }
 
   # omega contains the weight (wt) for each leaf (f_idx) for each condition (c_idx)
+  # cparams is also NULL for a step of all-NA evidence rows: unconditional
   if (is.null(cparams)) {
-    if (is.null(evidence)) {
+    if (!leaf_weights) {
       num_trees <- params$forest[, max(tree)]
       omega <- params$forest[, .(f_idx, f_idx_uncond = f_idx, cvg)]
       omega[, `:=`(c_idx = 1, wt = cvg / num_trees)]
@@ -56,6 +59,12 @@ arf_forge_step <- function(
     omega <- cparams$forest[, .(c_idx, f_idx, f_idx_uncond, wt = cvg)]
   }
   omega <- omega[wt > 0, ]
+
+  # "or" evidence that nothing satisfies (nomatch = "na"): cforde leaves a
+  # single NA leaf, and there is nothing to draw from
+  if (evidence_row_mode == "or" && nrow(omega) > 0 && omega[, all(is.na(f_idx))]) {
+    return(arf_na_rows(params, n_synth, round))
+  }
 
   # For each synthetic sample and condition, draw a leaf according to the leaf weights
   if (nrow(omega) == 1) {

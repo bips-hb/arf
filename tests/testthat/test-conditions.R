@@ -189,3 +189,35 @@ test_that("evidence_row_mode = 'or' with impossible evidence follows nomatch", {
   expect_equal(nrow(x_force), 4)
   # nomatch = "na" in "or" mode errors here (pre-existing, see TODO); not covered yet
 })
+
+test_that("all-NA evidence rows count wherever they appear", {
+  for (species in list(c("setosa", NA), c(NA, "setosa"), c("setosa", NA, NA))) {
+    evi <- data.frame(Species = species)
+    expect_equal(nrow(forge(psi, evidence = evi, n_synth = 3, parallel = FALSE)), 3 * length(species))
+    # A step made only of all-NA rows is unconditional, not leaf weights
+    expect_equal(nrow(forge(psi, evidence = evi, n_synth = 3, stepsize = 1, parallel = FALSE)), 3 * length(species))
+    e <- expct(psi, query = "Sepal.Length", evidence = evi, stepsize = 1, parallel = FALSE)
+    expect_equal(e, expct(psi, query = "Sepal.Length", evidence = evi, parallel = FALSE))
+    expect_equal(nrow(e), length(species))
+  }
+})
+
+test_that("evidence_row_mode = 'or' with zero-likelihood evidence and nomatch = 'na' returns NA rows", {
+  psi_no <- forde(arf, iris, finite_bounds = "no", parallel = FALSE)
+  # Far enough out that the density underflows in every leaf
+  evi <- data.frame(Sepal.Length = c(1e200, 2e200))
+  x <- suppressWarnings(forge(
+    psi_no,
+    evidence = evi,
+    evidence_row_mode = "or",
+    nomatch = "na",
+    n_synth = 4,
+    parallel = FALSE
+  ))
+  expect_equal(nrow(x), 4)
+  expect_true(all(is.na(x)))
+  expect_s3_class(x$Species, "factor")
+  e <- suppressWarnings(expct(psi_no, evidence = evi, evidence_row_mode = "or", nomatch = "na", parallel = FALSE))
+  expect_equal(nrow(e), 1)
+  expect_true(all(is.na(e)))
+})

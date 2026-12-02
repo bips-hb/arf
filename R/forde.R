@@ -207,6 +207,11 @@ forde <- function(
   # Pick the parallel backend (mirai daemons vs a registered foreach backend)
   # and report the choice. Only relevant when parallel = TRUE; see
   # arf_select_backend() in mirai_helpers.R.
+  # A single tree is inherently serial (as a single fold in lik()), so skip the
+  # backend choice and its message
+  if (num_trees == 1) {
+    parallel <- FALSE
+  }
   backend <- arf_select_backend(parallel)
   use_mirai <- identical(backend, "mirai")
   if (use_mirai) {

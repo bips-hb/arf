@@ -24,7 +24,10 @@ arf_expct_step <- function(
       . <- I <- narrowed <- i.min <- i.max <- min <- max <- NULL
 
   # Prepare the event space
-  if (is.null(evidence) || (ncol(evidence) == 2 && all(colnames(evidence) == c("f_idx", "wt")))) {
+  # Evidence may be leaf weights (f_idx, wt) rather than conditions
+  leaf_weights <- !is.null(evidence) && ncol(evidence) == 2 && all(colnames(evidence) == c("f_idx", "wt"))
+  n_rep <- 1L
+  if (is.null(evidence) || leaf_weights) {
     cparams <- NULL
   } else {
     # Call cforde with part of the evidence for this step
@@ -32,11 +35,16 @@ arf_expct_step <- function(
     index_end <- min(step_ * stepsize, nrow(evidence))
     evidence_part <- evidence[index_start:index_end, ]
     cparams <- cforde(params, evidence_part, evidence_row_mode, nomatch, verbose, stepsize_cforde, parallel_cforde)
+    if (is.null(cparams) && evidence_row_mode == "separate") {
+      # All rows NA: one unconditional expectation per row
+      n_rep <- nrow(evidence_part)
+    }
   }
 
   # omega contains the weight (wt) for each leaf (f_idx) for each condition (c_idx)
+  # cparams is also NULL for a step of all-NA evidence rows: unconditional
   if (is.null(cparams)) {
-    if (is.null(evidence)) {
+    if (!leaf_weights) {
       num_trees <- params$forest[, max(tree)]
       omega <- params$forest[, .(f_idx, f_idx_uncond = f_idx, cvg)]
       omega[, `:=`(c_idx = 1, wt = cvg / num_trees)]
@@ -50,6 +58,12 @@ arf_expct_step <- function(
     omega <- cparams$forest[, .(c_idx, f_idx, f_idx_uncond, wt = cvg)]
   }
   omega <- omega[wt > 0, ]
+
+  # "or" evidence that nothing satisfies (nomatch = "na"): cforde leaves a
+  # single NA leaf, and there is nothing to draw from
+  if (evidence_row_mode == "or" && nrow(omega) > 0 && omega[, all(is.na(f_idx))]) {
+    return(arf_na_rows(params, 1L, round, cols = query))
+  }
   omega[, idx := .I]
 
   # Synthesize expectations for one block of conditions (subset of omega
@@ -211,5 +225,9 @@ arf_expct_step <- function(
     x_synth <- post_x(x_synth, params, round)
   }
 
+  if (n_rep > 1L) {
+    x_synth <- x_synth[rep(seq_len(nrow(x_synth)), n_rep), , drop = FALSE]
+    rownames(x_synth) <- NULL
+  }
   x_synth
 }
