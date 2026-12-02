@@ -20,12 +20,6 @@ static void tails(double a, double b, double mu, double sigma, int *left, double
   *d = expm1(far - *near);
 }
 
-/* log(1 - exp(-x)) for x >= 0, switching at log(2) to keep both ends accurate
- * (Maechler 2012, "Accurately computing log(1 - exp(-|a|))"). */
-static double l1mexp(double x) {
-  return x <= M_LN2 ? log(-expm1(-x)) : log1p(-exp(-x));
-}
-
 /* log(P(a <= X <= b)) from the same small tail as the sampler. Intervals much
  * narrower than sigma would lose digits in the tail difference, so they use the
  * midpoint rule with its second-order term: P = w phi(z) (1 + (z^2 - 1) w^2 / 24)
@@ -40,7 +34,7 @@ static double log_const(double a, double b, double mu, double sigma) {
   double near, d;
   tails(a, b, mu, sigma, &left, &near, &d);
   /* d = expm1(far - near), so far - near = log1p(d) */
-  return near + l1mexp(-log1p(d));
+  return near + log1mexp(-log1p(d));
 }
 
 static double draw(double a, double b, double mu, double sigma, int left, double near, double d) {

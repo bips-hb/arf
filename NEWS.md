@@ -10,6 +10,7 @@
 * Fix a crash when arf runs with `parallel = TRUE` inside a forked worker (`future::plan(multicore)`, `mclapply()`, fork-based `doParallel`) while mirai daemons exist in the parent process: the child inherited the daemon connection and used it, which aborts the process since mirai is not fork-safe. Forked children now ignore the parent's daemons and use the `foreach` path; forcing `options(arf.backend = "mirai")` there errors with an explanation
 * `forge()` draws truncated normal values with its own log-scale inverse-CDF sampler, which stays exact far in the tails. truncnorm moves from Imports to Suggests.
   Draws for a given seed differ from earlier versions.
+  The sampler and the truncated normal densities used by `lik()`, `forge()` and `expct()` are implemented in C, so arf now needs compilation and R >= 4.1.0.
 * Fix `forge()` and `expct()` dropping leaves, or reporting impossible evidence, when evidence lies far in a leaf's tail: conditional leaf weights are now computed on the log scale.
   As in `lik()`, evidence far outside the data under unbounded edge leaves (`finite_bounds = "no"`) is now a valid condition and samples from those leaves, where it used to warn about zero likelihood.
 * Fix `expct()` returning means outside interval evidence on the queried variable (e.g. below 7 for `Sepal.Length = ">7"`): leaves narrowed by the evidence now use the truncated mean of their narrowed range
