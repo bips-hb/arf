@@ -399,8 +399,7 @@ cforde <- function(
   )[, -"variable"]
 
   if (nrow(cvg_new) > 0) {
-    # Use log transformation to avoid overflow
-    cvg_new[, cvg_factor := log(cvg_factor)]
+    # cvg_factor arrives on the log scale
     cvg_new <- cvg_new[, .(cvg_factor = sum(cvg_factor)), keyby = f_idx]
     cvg_new <- cbind(cvg_new, forest_new[!is.na(cvg_arf), .(c_idx, cvg_arf = log(cvg_arf))])
     cvg_new[, `:=`(cvg = cvg_factor + cvg_arf, cvg_factor = NULL, cvg_arf = NULL)]
