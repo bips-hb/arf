@@ -115,8 +115,8 @@ lik <- function(
 ) {
   # To avoid data.table check issues
   tree <- cvg <- leaf <- variable <- mu <- sigma <- value <- obs <- prob <-
-    V1 <- relation <- f_idx <- wt <- val <- family <- fold <- f_idx_uncond <-
-      . <- NULL
+    V1 <- relation <- f_idx <- wt <- val <- family <- fold <- f_idx_uncond <- lognorm <-
+      min <- max <- . <- NULL
 
   # Check query
   x <- as.data.frame(query)
@@ -170,6 +170,17 @@ lik <- function(
   }
   omega <- omega[wt > 0]
   leaves <- omega[, f_idx]
+
+  # Once per call rather than per fold: only leaves with weight (and, with an
+  # arf, only those the query reaches), and for truncnorm the per-leaf
+  # normalizer. The subset is a copy, so := leaves the caller's params alone.
+  if (!all(factor_cols)) {
+    used <- if (is.null(preds)) leaves else intersect(leaves, preds$f_idx)
+    params$cnt <- params$cnt[f_idx %in% used]
+    if (params$meta[class == 'numeric', unique(family)] == 'truncnorm') {
+      params$cnt[, lognorm := arf_log_truncnorm_const(min, max, mu, sigma)]
+    }
+  }
 
   # Optional batching
   if (is.null(batch)) {

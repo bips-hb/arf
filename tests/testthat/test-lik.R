@@ -1,34 +1,39 @@
-# Independent brute-force mixture density: sum over all leaves of
-# wt * prod_j p_j(x_j), with no short-cuts and no filtering, so a leaf where one
-# variable has zero density contributes zero. Deliberately not sharing code with
-# lik(). truncnorm only.
+# Independent brute-force mixture density: logsumexp over all leaves of
+# log(wt) + sum_j log p_j(x_j), with no short-cuts and no filtering, so a leaf
+# where one variable has zero density contributes nothing. Deliberately not
+# sharing code with lik(): the normalizer is the naive pnorm difference, exact
+# for the bulk intervals forde produces. Support is (min, max] as ranger splits
+# x <= threshold. truncnorm only.
 lik_ref <- function(psi, query, log = TRUE) {
   query <- as.data.frame(query)
   f_idx <- as.character(psi$forest$f_idx)
-  wt <- psi$forest$cvg / max(psi$forest$tree)
+  log_wt <- log(psi$forest$cvg / max(psi$forest$tree))
   out <- vapply(
     seq_len(nrow(query)),
     function(i) {
-      dens <- stats::setNames(rep(1, length(f_idx)), f_idx)
+      ld <- stats::setNames(rep(0, length(f_idx)), f_idx)
       for (v in colnames(query)) {
         xv <- query[i, v]
-        p <- stats::setNames(rep(0, length(f_idx)), f_idx)
+        lp <- stats::setNames(rep(-Inf, length(f_idx)), f_idx)
         if (is.factor(xv)) {
           prob <- psi$cat[variable == v & val == as.character(xv)]
-          p[as.character(prob$f_idx)] <- prob$prob
+          lp[as.character(prob$f_idx)] <- log(prob$prob)
         } else {
           cnt <- psi$cnt[variable == v]
-          d <- truncnorm::dtruncnorm(xv, a = cnt$min, b = cnt$max, mean = cnt$mu, sd = cnt$sigma)
-          d[xv == cnt$min] <- 0
-          p[as.character(cnt$f_idx)] <- d
+          d <- stats::dnorm(xv, cnt$mu, cnt$sigma, log = TRUE) -
+            log(stats::pnorm(cnt$max, cnt$mu, cnt$sigma) - stats::pnorm(cnt$min, cnt$mu, cnt$sigma))
+          d[xv <= cnt$min | xv > cnt$max] <- -Inf
+          lp[as.character(cnt$f_idx)] <- d
         }
-        dens <- dens * p
+        ld <- ld + lp
       }
-      sum(wt * dens)
+      lw <- log_wt + ld
+      m <- max(lw)
+      if (is.finite(m)) m + log(sum(exp(lw - m))) else m
     },
     numeric(1)
   )
-  if (isTRUE(log)) log(out) else out
+  if (isTRUE(log)) out else exp(out)
 }
 
 make_mixed <- function(n) {
@@ -86,9 +91,44 @@ test_that("pure continuous and pure categorical queries match brute-force mixtur
   expect_equal(lik(psi, q_cat, parallel = FALSE), lik_ref(psi, q_cat))
 })
 
-test_that("impossible mixed rows get zero likelihood", {
+test_that("far-out rows get their exact log-likelihood, not -Inf", {
+  # Edge leaves are unbounded with finite_bounds = "no", so 1e6 has a tiny but
+  # positive density: the exact log value, which a natural-scale product
+  # underflows to -Inf
   q <- dat[1:3, c("X1", "g")]
   q$X1[2] <- 1e6
-  expect_equal(lik(psi, q, parallel = FALSE), lik_ref(psi, q))
-  expect_equal(lik(psi, q, parallel = FALSE)[2], -Inf)
+  res <- lik(psi, q, parallel = FALSE)
+  expect_equal(res, lik_ref(psi, q))
+  expect_true(all(is.finite(res)))
+  expect_lt(res[2], -1e10)
+  expect_equal(lik(psi, q, log = FALSE, parallel = FALSE), exp(res))
+})
+
+test_that("rows outside a finite support get zero likelihood", {
+  psi_global <- forde(arf, dat, finite_bounds = "global", parallel = FALSE)
+  q <- dat[1:3, c("X1", "g")]
+  q$X1[2] <- 1e6
+  res <- lik(psi_global, q, parallel = FALSE)
+  expect_equal(res, lik_ref(psi_global, q))
+  expect_equal(res[2], -Inf)
+})
+
+test_that("many narrow variables do not overflow (#74)", {
+  set.seed(1)
+  small <- as.data.frame(matrix(stats::rnorm(100 * 120, sd = 1e-3), nrow = 100))
+  arf_small <- adversarial_rf(small, num_trees = 2, parallel = FALSE, verbose = FALSE)
+  psi_small <- forde(arf_small, small, parallel = FALSE)
+  res <- lik(psi_small, small[1:5, ], arf = arf_small, parallel = FALSE)
+  expect_true(all(is.finite(res)))
+  expect_equal(res, lik_ref(psi_small, small[1:5, ]))
+})
+
+test_that("many wide variables do not underflow", {
+  set.seed(1)
+  wide <- as.data.frame(matrix(stats::rnorm(100 * 800), nrow = 100))
+  arf_wide <- adversarial_rf(wide, num_trees = 2, parallel = FALSE, verbose = FALSE)
+  psi_wide <- forde(arf_wide, wide, parallel = FALSE)
+  res <- lik(psi_wide, wide[1:3, ], arf = arf_wide, parallel = FALSE)
+  expect_true(all(is.finite(res)))
+  expect_equal(res, lik_ref(psi_wide, wide[1:3, ]))
 })
