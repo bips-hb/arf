@@ -18,14 +18,16 @@
     sequentially; silence with `options(arf.verbose = FALSE)`
 - Reduce peak memory of
   [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md) by
-  processing conditions in bounded blocks (16x lower on one large
-  internal case, at 12-27% more run time; tune via
+  processing conditions in bounded blocks: 3 to 8x lower than arf 0.2.5
+  in our benchmarks, at equal or up to 15% lower run time (tune via
   `options(arf.block_rows)`, see `?arf-options`)
 - Reduce memory and dispatch overhead in
   [`forde()`](https://bips-hb.github.io/arf/dev/reference/forde.md)
   (fused per-tree parameter pass, per-tree coverage) and
   [`lik()`](https://bips-hb.github.io/arf/dev/reference/lik.md)
-  (per-batch reduction)
+  (per-batch reduction).
+  [`forde()`](https://bips-hb.github.io/arf/dev/reference/forde.md) runs
+  about 5 to 15% faster than in arf 0.2.5
 - Fix [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md)
   and [`lik()`](https://bips-hb.github.io/arf/dev/reference/lik.md)
   failing under non-forking `foreach` adapters (`doParallel` PSOCK
