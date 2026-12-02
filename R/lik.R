@@ -100,7 +100,6 @@
 #' @import data.table
 #' @importFrom stats predict
 #' @importFrom foreach foreach %do% %dopar%
-#' @importFrom truncnorm dtruncnorm
 #'
 
 lik <- function(

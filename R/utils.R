@@ -222,7 +222,6 @@ post_x <- function(x, params, round = TRUE) {
 #'
 #' @import data.table
 #' @importFrom foreach foreach %dopar%
-#' @importFrom truncnorm dtruncnorm ptruncnorm
 #' @importFrom stats dunif punif
 #' @keywords internal
 

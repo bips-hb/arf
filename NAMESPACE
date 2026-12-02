@@ -26,9 +26,4 @@ importFrom(stats,
   rbinom,
   runif
 )
-importFrom(truncnorm,
-  dtruncnorm,
-  etruncnorm,
-  ptruncnorm,
-  rtruncnorm
-)
+importFrom(truncnorm,rtruncnorm)
