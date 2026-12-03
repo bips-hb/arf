@@ -227,9 +227,10 @@ post_x <- function(x, params, round = TRUE) {
 #'   backend (\code{doParallel}, \code{doFuture}) or active \code{mirai}
 #'   daemons. See \code{\link{arf-options}}.
 #'
-#' @return List with conditions (\code{evidence_input}), prepared conditions (\code{evidence_prepped})
-#'   and leaves that match the conditions in evidence with continuous data (\code{cnt})
-#'   and categorical data (\code{cat}) as well as leaf info (\code{forest}).
+#' @return List with conditions (\code{evidence_input}), prepared conditions
+#'   (\code{evidence_prepped}) and the leaves matching each condition with their
+#'   weights (\code{forest}). Conditional leaf parameters for selected leaves come
+#'   from \code{arf_cond_leaf_params()}.
 #'
 #' @import data.table
 #' @importFrom foreach foreach %dopar%
@@ -249,9 +250,7 @@ cforde <- function(
   nomatch <- match.arg(nomatch)
 
   # To avoid data.table check issues
-  . <- c_idx <- cvg <- cvg_arf <- cvg_factor <- f_idx <- f_idx_uncond <- i.max <-
-    i.min <- leaf <- max.x <- max.y <- min.x <- min.y <- mu <- prob <- sigma <-
-      step_ <- tree <- V1 <- val <- variable <- leaf_zero_lik <- step <- NULL
+  . <- c_idx <- cvg <- f_idx <- f_idx_uncond <- leaf <- step_ <- val <- variable <- step <- logw <- grp <- w <- NULL
 
   # Store informations of params as variables
   meta <- params$meta
@@ -322,8 +321,6 @@ cforde <- function(
     arf_load_on_daemons() # daemons call arf/data.table internals via bare names
     params_shared <- mori::share(params)
     condition_long_shared <- mori::share(condition_long)
-    # arf_cforde_step returns list(cnt_new, cat_new, relevant_leaves), so combine
-    # each component across steps (arf_mirai_tree_map assumes data.table results).
     res <- mirai::mirai_map(
       seq_len(step_no),
       arf_cforde_step,
@@ -339,44 +336,15 @@ cforde <- function(
       )
     )[]
     arf_stop_on_mirai_error(res)
-    updates_relevant_leaves <- list(
-      cnt_new = rbindlist(lapply(res, `[[`, "cnt_new")),
-      cat_new = rbindlist(lapply(res, `[[`, "cat_new")),
-      relevant_leaves = rbindlist(lapply(res, `[[`, "relevant_leaves"))
-    )
+    relevant_leaves <- rbindlist(res)
   } else if (isTRUE(parallel) && step_no > 1) {
-    updates_relevant_leaves <- foreach(step = 1:step_no, .combine = "rbind") %dopar% par_fun(step)
+    relevant_leaves <- foreach(step = 1:step_no, .combine = "rbind") %dopar% par_fun(step)
   } else {
-    updates_relevant_leaves <- foreach(step = 1:step_no, .combine = "rbind") %do% par_fun(step)
+    relevant_leaves <- foreach(step = 1:step_no, .combine = "rbind") %do% par_fun(step)
   }
 
-  # Combine results
-  if (is.matrix(updates_relevant_leaves)) {
-    updates_relevant_leaves <- lapply(as.data.table(updates_relevant_leaves), rbindlist)
-  }
-
-  # Re-index matching leaves
-  relevant_leaves <- updates_relevant_leaves$relevant_leaves[, `:=`(f_idx = .I, f_idx_uncond = f_idx)][]
-  cnt_new <- setcolorder(
-    merge(
-      relevant_leaves,
-      updates_relevant_leaves$cnt_new,
-      by.x = c("c_idx", "f_idx_uncond"),
-      by.y = c("c_idx", "f_idx"),
-      sort = FALSE
-    ),
-    c("f_idx", "c_idx", "variable", "min", "max", "val", "cvg_factor")
-  )[]
-  cat_new <- setcolorder(
-    merge(
-      relevant_leaves,
-      updates_relevant_leaves$cat_new,
-      by.x = c("c_idx", "f_idx_uncond"),
-      by.y = c("c_idx", "f_idx"),
-      sort = FALSE
-    ),
-    c("f_idx", "c_idx", "variable", "val", "prob", "cvg_factor")
-  )[]
+  # Index matching leaves per condition
+  relevant_leaves[, f_idx := .I]
 
   # Check for conditions with no matching leaves and handle this according to row_mode
   conds_impossible <- conds_conditioned[!(conds_conditioned %in% relevant_leaves[, unique(c_idx)])]
@@ -398,85 +366,53 @@ cforde <- function(
         }
       }
       impossible_leaves <- data.table(c_idx = conds_impossible, f_idx = NA_integer_, f_idx_uncond = NA_integer_)
-      relevant_leaves <- setorder(rbind(relevant_leaves, impossible_leaves))
+      relevant_leaves <- setorder(rbind(relevant_leaves, impossible_leaves, fill = TRUE), c_idx, f_idx)
     }
   }
 
-  # Calculate new forest (set of leaves and weights)
-  forest_new <- merge(relevant_leaves, forest, by.x = "f_idx_uncond", by.y = "f_idx", all.x = TRUE, sort = FALSE)
-  setnames(forest_new, "cvg", "cvg_arf")
-
-  cvg_new <- unique(
-    rbind(cat_new[, .(f_idx, c_idx, variable, cvg_factor)], cnt_new[, .(f_idx, c_idx, variable, cvg_factor)]),
-    by = c("f_idx", "variable")
-  )[, -"variable"]
-
-  if (nrow(cvg_new) > 0) {
-    # cvg_factor arrives on the log scale
-    cvg_new <- cvg_new[, .(cvg_factor = sum(cvg_factor)), keyby = f_idx]
-    cvg_new <- cbind(cvg_new, forest_new[!is.na(cvg_arf), .(c_idx, cvg_arf = log(cvg_arf))])
-    cvg_new[, `:=`(cvg = cvg_factor + cvg_arf, cvg_factor = NULL, cvg_arf = NULL)]
-
-    # Re-calculate weights and transform back from log scale, handle (numerically) impossible cases
-    if (row_mode == "or") {
-      if (cvg_new[, all(cvg == -Inf)]) {
-        if (nomatch == "force") {
-          cvg_new[, cvg := 1 / .N]
-        } else {
-          # No leaf survives; the or-mode block below adds a single NA leaf
-          cvg_new <- cvg_new[0]
-        }
-        if (verbose) {
+  # Normalize the log weights into leaf weights, per condition ("separate") or
+  # over all rows of the evidence ("or"). Groups whose leaves all have zero
+  # likelihood are drawn uniformly (nomatch = "force") or dropped ("na").
+  leaves_new <- relevant_leaves[!is.na(f_idx), .(f_idx, c_idx, f_idx_uncond, logw)]
+  if (nrow(leaves_new) == 0) {
+    leaves_new[, cvg := numeric()]
+  } else {
+    leaves_new[, grp := if (row_mode == "or") 1L else c_idx]
+    agg <- leaves_new[, .(n = .N, m = max(logw)), by = grp]
+    zero_lik <- agg$m == -Inf
+    leaves_new[, w := exp(logw - rep(agg$m, agg$n))]
+    wt <- leaves_new$w / rep(leaves_new[, .(s = sum(w)), by = grp]$s, agg$n)
+    if (any(zero_lik)) {
+      in_zero <- rep(zero_lik, agg$n)
+      wt[in_zero] <- if (nomatch == "force") rep(1 / agg$n[zero_lik], agg$n[zero_lik]) else 0
+      if (verbose) {
+        if (row_mode == "or") {
           wrn <- "All leaves have zero likelihood. This is probably because evidence contains an (almost) impossible combination."
-          if (nomatch == "force") {
-            warning(paste(wrn, "Sampling from all possible leaves with equal probability."))
-          } else {
-            warning(paste(wrn, "Returning NA."))
-          }
-        }
-      } else {
-        cvg_new[, cvg := exp(cvg - max(cvg))]
-        cvg_new <- cvg_new[, cvg := cvg / sum(cvg)]
-      }
-    } else {
-      cvg_new[, leaf_zero_lik := all(cvg == -Inf), by = c_idx]
-      if (any(cvg_new[, leaf_zero_lik])) {
-        if (nomatch == "force") {
-          # == TRUE/FALSE is load-bearing: data.table reads a bare `i` symbol (or !symbol) from
-          # the calling scope, where the NSE prologue sets it to NULL
-          cvg_new[leaf_zero_lik == TRUE, cvg := 1 / .N, by = c_idx]
+          warning(paste(
+            wrn,
+            if (nomatch == "force") "Sampling from all possible leaves with equal probability." else "Returning NA."
+          ))
         } else {
-          cvg_new <- cvg_new[leaf_zero_lik == FALSE, ]
-        }
-        if (verbose) {
           wrn <- "All leaves have zero likelihood for some entered evidence rows. This is probably because evidence contains an (almost) impossible combination."
-          if (nomatch == "force") {
-            warning(paste(
-              wrn,
+          warning(paste(
+            wrn,
+            if (nomatch == "force") {
               "Sampling from all possible leaves with equal probability (can be changed with 'nomatch' argument)."
-            ))
-          } else {
-            warning(paste(wrn, "Returning NA for those rows (can be changed with 'nomatch' argument)."))
-          }
+            } else {
+              "Returning NA for those rows (can be changed with 'nomatch' argument)."
+            }
+          ))
         }
       }
-      if (any(cvg_new[, !leaf_zero_lik])) {
-        cvg_new[leaf_zero_lik == FALSE, scale := max(cvg), by = c_idx]
-        cvg_new[leaf_zero_lik == FALSE, cvg := exp(cvg - scale)]
-        cvg_new[leaf_zero_lik == FALSE, scale := sum(cvg), by = c_idx]
-        cvg_new[leaf_zero_lik == FALSE, cvg := cvg / scale]
-        cvg_new[, scale := NULL]
-      }
-      cvg_new[, leaf_zero_lik := NULL]
     }
+    leaves_new[, cvg := wt]
   }
 
-  # Add conditions with no matching leaves to forest
-  forest_new_noleaf <- data.table(c_idx = setdiff(unique(forest_new[, c_idx]), unique(cvg_new[, c_idx])))[,
+  # Conditions left without a leaf get a single NA leaf
+  forest_new <- leaves_new[cvg > 0, .(f_idx, c_idx, f_idx_uncond, cvg)]
+  forest_new_noleaf <- data.table(c_idx = setdiff(unique(relevant_leaves$c_idx), unique(forest_new$c_idx)))[,
     f_idx := NA_integer_
   ]
-  forest_new <- merge(forest_new, cvg_new[, .(f_idx, cvg)], by = "f_idx")
-  forest_new <- forest_new[cvg > 0, ]
   forest_new <- rbind(forest_new, forest_new_noleaf, fill = TRUE)
   if (row_mode == "or") {
     if (forest_new[, all(is.na(f_idx))]) {
@@ -493,26 +429,21 @@ cforde <- function(
   # Add all leaves for all-NA conditions to forest
   if (row_mode == "separate" & nconds != nconds_conditioned) {
     conds_unconditioned <- (1:nconds)[!(1:nconds) %in% conds_conditioned]
-    forest_new_unconditioned <- copy(forest)
-    forest_new_unconditioned <- rbindlist(replicate(length(conds_unconditioned), forest, simplify = FALSE))
-    forest_new_unconditioned[, `:=`(
+    k <- length(conds_unconditioned)
+    forest_new_unconditioned <- data.table(
+      f_idx = rep(forest$f_idx, k),
       c_idx = rep(conds_unconditioned, each = nrow(forest)),
-      f_idx_uncond = f_idx,
-      cvg_arf = cvg
-    )]
+      f_idx_uncond = rep(forest$f_idx, k),
+      cvg = rep(forest$cvg, k)
+    )
     forest_new <- rbind(forest_new, forest_new_unconditioned)
   }
 
-  setorder(
-    setcolorder(forest_new, c("f_idx", "c_idx", "f_idx_uncond", "tree", "leaf", "cvg_arf", "cvg")),
-    c_idx,
-    f_idx,
-    f_idx_uncond,
-    tree,
-    leaf
-  )
+  setorder(setcolorder(forest_new, c("f_idx", "c_idx", "f_idx_uncond", "cvg")), c_idx, f_idx, f_idx_uncond)
 
-  list(evidence_input = evidence, evidence_prepped = condition_long, cnt = cnt_new, cat = cat_new, forest = forest_new)
+  # Conditional leaf parameters come from arf_cond_leaf_params() for the leaves
+  # a caller needs
+  list(evidence_input = evidence, evidence_prepped = condition_long, forest = forest_new)
 }
 
 

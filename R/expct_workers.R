@@ -21,7 +21,7 @@ arf_expct_step <- function(
   # To avoid data.table check issues
   variable <- tree <- f_idx <- cvg <- wt <- V1 <- value <- val <- family <-
     mu <- sigma <- obs <- prob <- f_idx_uncond <- c_idx <- idx <- NA_share <-
-      . <- I <- narrowed <- i.min <- i.max <- min <- max <- NULL
+      . <- I <- narrowed <- i.min <- i.max <- min <- max <- x <- wx <- point <- NULL
 
   # Prepare the event space
   # Evidence may be leaf weights (f_idx, wt) rather than conditions
@@ -73,59 +73,63 @@ arf_expct_step <- function(
     # Continuous data
     if (!all(factor_cols)) {
       fam <- params$meta[class == 'numeric', unique(family)]
-      if (is.null(cparams) || nrow(cparams$cnt) == 0) {
-        psi_cond <- data.table()
-      } else {
-        psi_cond <- merge(
-          omega_,
-          cparams$cnt[variable %in% query, -c("cvg_factor", "f_idx_uncond")],
+      # Conditions without a matching leaf (NA) get their rows further down
+      om <- omega_[!is.na(f_idx_uncond)]
+      c_ids <- sort(unique(om$c_idx))
+      # Conditioned leaves of queried variables: point evidence gives the value
+      # itself, interval evidence the model's mean over the narrowed range, and
+      # sub-leaf areas of within-row or-conditions weigh in by their share
+      cond <- list()
+      cnt_cond <- if (!is.null(cparams)) arf_cond_leaf_params(params, cparams, om, "cnt", query)
+      if (!is.null(cnt_cond) && nrow(cnt_cond) > 0) {
+        cond <- merge(
+          om[, .(idx, c_idx, f_idx, f_idx_uncond, wt)],
+          cnt_cond,
           by = c('c_idx', 'f_idx'),
-          sort = FALSE,
           allow.cartesian = TRUE
         )[prob > 0, ]
-        # calculate absolute weights for sub-leaf areas (resulting from within-row or-conditions)
-        if (any(psi_cond[, prob != 1])) {
-          psi_cond[, wt := wt * prob]
-          psi_cond[, I := seq_len(.N), by = .(variable, idx)]
+        cond[, wt := fifelse(NA_share == 1, 0, wt * prob)]
+        if (fam == 'truncnorm') {
+          cond[params$cnt, on = .(f_idx_uncond = f_idx, variable), narrowed := min != i.min | max != i.max]
+          cond[, x := fifelse(is.na(val), mu, val)]
+          cond[is.na(val) & narrowed == TRUE, x := arf_etruncnorm(min, max, mu, sigma)]
         } else {
-          psi_cond[, I := 1]
+          # unif leaves carry no mu: their mean is the midpoint
+          cond[, x := fifelse(is.na(val), (min + max) / 2, val)]
         }
-        psi_cond[, prob := NULL]
-        # Interval evidence narrows a leaf's range, where the leaf mean mu no
-        # longer applies: use the model's mean over the narrowed range
-        if (fam == 'truncnorm' && nrow(psi_cond) > 0) {
-          psi_cond[params$cnt, on = .(f_idx_uncond = f_idx, variable), narrowed := min != i.min | max != i.max]
-          psi_cond[is.na(val) & narrowed == TRUE, mu := arf_etruncnorm(min, max, mu, sigma)]
-          psi_cond[, narrowed := NULL]
+        cond <- split(
+          cond[, .(variable, idx, c_idx, wt, x, point = as.integer(!is.na(val)))],
+          by = "variable",
+          keep.by = FALSE
+        )
+      }
+      cnt_vars <- intersect(params$meta[family != 'multinom', variable], query)
+      synth_cnt <- data.table(c_idx = c_ids)
+      for (v in cnt_vars) {
+        rows <- params$cnt[.(om$f_idx_uncond, v), on = c("f_idx", "variable"), which = TRUE]
+        x <- if (fam == 'unif') (params$cnt$min[rows] + params$cnt$max[rows]) / 2 else params$cnt$mu[rows]
+        w <- om$wt
+        w[params$cnt$NA_share[rows] == 1] <- 0
+        d <- data.table(c_idx = om$c_idx, wt = w, x = x, point = 0L)
+        cv <- cond[[v]]
+        if (!is.null(cv)) {
+          d <- rbind(d[!om$idx %in% cv$idx], cv[, .(c_idx, wt, x, point)])
         }
+        d[, wx := wt * x]
+        agg <- d[, .(swx = sum(wx), sw = sum(wt), lo = min(x), hi = max(x), all_point = min(point)), keyby = c_idx]
+        val <- agg$swx / agg$sw
+        # A single point value is returned as is, whatever the weights
+        single <- agg$all_point == 1L & agg$lo == agg$hi
+        val[single] <- agg$lo[single]
+        set(synth_cnt, j = v, value = val[match(c_ids, agg$c_idx)])
       }
-      psi <- unique(
-        rbind(
-          psi_cond,
-          merge(
-            omega_,
-            params$cnt[variable %in% query, ],
-            by.x = 'f_idx_uncond',
-            by.y = 'f_idx',
-            sort = FALSE,
-            allow.cartesian = TRUE
-          )[, `:=`(val = NA_real_, I = 1)]
-        ),
-        by = c("c_idx", "f_idx", "variable", "I")
-      )[, I := NULL]
-      psi[NA_share == 1, wt := 0]
-      if (fam == 'unif') {
-        # unif leaves carry no mu: their mean is the midpoint
-        psi[, mu := (min + max) / 2]
-      }
-      cnt <- psi[is.na(val), val := sum(wt * mu) / sum(wt), by = .(c_idx, variable)]
-      cnt <- unique(cnt[, .(c_idx, variable, val)])
-      synth_cnt <- dcast(cnt, c_idx ~ variable, value.var = 'val')[, c_idx := NULL]
+      synth_cnt[, c_idx := NULL]
     }
 
     # Categorical data
     if (any(factor_cols)) {
-      if (is.null(cparams) || nrow(cparams$cat) == 0) {
+      cat_cond <- if (!is.null(cparams)) arf_cond_leaf_params(params, cparams, omega_, "cat", query)
+      if (is.null(cat_cond) || nrow(cat_cond) == 0) {
         psi <- merge(
           omega_,
           params$cat[variable %in% query, ],
@@ -137,7 +141,7 @@ arf_expct_step <- function(
       } else {
         psi_cond <- merge(
           omega_,
-          cparams$cat[variable %in% query, -c("cvg_factor", "f_idx_uncond")],
+          cat_cond,
           by = c('c_idx', 'f_idx'),
           sort = FALSE,
           allow.cartesian = TRUE

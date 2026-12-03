@@ -4,6 +4,13 @@
 # Per-step worker for cforde(), extracted so foreach and mirai backends share one
 # definition (params + condition_long mori-shared under mirai). Calls arf/data.table
 # internals via bare names, so mirai daemons must have arf loaded.
+#
+# Returns the leaves matching each condition of the step with their log weight,
+# log(coverage) plus the log likelihood of the evidence under the leaf:
+# data.table(c_idx, f_idx_uncond, logw). A leaf matches when, for every
+# conditioned variable, some value or interval of the condition falls in its
+# support. Matching leaves keep logw = -Inf when the likelihood underflows, so
+# callers can tell zero-likelihood evidence from evidence no leaf matches.
 arf_cforde_step <- function(
   step_,
   condition_long,
@@ -16,187 +23,175 @@ arf_cforde_step <- function(
   family
 ) {
   # To avoid data.table check issues
-  . <- c_idx <- cvg <- cvg_arf <- cvg_factor <- f_idx <- f_idx_uncond <- i.max <-
-    i.min <- leaf <- max.x <- max.y <- min.x <- min.y <- mu <- prob <- sigma <-
-      tree <- V1 <- val <- variable <- min <- max <- NULL
-
-  forest <- params$forest
-  cat <- params$cat
-  cnt <- params$cnt
+  c_idx <- variable <- val <- prob <- f_idx <- NULL
 
   # Define subset of conditions for step_
   index_start <- conds_conditioned[(step_ - 1) * stepsize + 1]
   index_end <- conds_conditioned[min(step_ * stepsize, nconds_conditioned)]
-  condition_long_step <- condition_long[.(index_start:index_end), nomatch = NULL]
+  conds <- condition_long[.(index_start:index_end), nomatch = NULL]
+  conds <- conds[, .(c_idx, variable = as.character(variable), min, max, val)]
 
-  # Store cat and cnt conditions separately
-  cat_conds <- condition_long_step[variable %in% cat_cols, c("c_idx", "variable", "val")][,
-    variable := factor(variable)
-  ]
-  cnt_conds <- condition_long_step[variable %in% cnt_cols, c("c_idx", "variable", "min", "max", "val")][, `:=`(
-    variable = factor(variable),
-    val = as.numeric(val)
-  )]
-  # If cat conditions exist, calculate matching leaves
-  if (nrow(cat_conds) != 0) {
-    # Save leaf indices f_idx cat params in list column grouped by variable and val (value) and merge with cat conditions
-    cat_relevant <- cat[, .(.(f_idx)), by = .(variable, val)]
-    setkey(cat_relevant, variable, val)
-    setkey(cat_conds, variable, val)
-    cat_relevant <- cat_conds[cat_relevant, on = .(variable, val), nomatch = NULL]
-    setkey(cat_relevant, c_idx)
+  leaves <- params$forest$f_idx
+  n_leaves <- length(leaves)
+  log_cvg <- log(params$forest$cvg)
 
-    # or-combine different conditions on the same feature
-    if (uniqueN(cat_relevant, by = c("c_idx", "variable")) != nrow(cat_relevant)) {
-      cat_relevant <- cat_relevant[, .(.(Reduce(union, V1))), by = .(c_idx, variable)]
-    }
-
-    # Determine matching leaves for cat conditions
-    relevant_leaves_changed_cat <- cat_relevant[, Reduce(intersect, V1), by = c_idx][, .(c_idx, f_idx = V1)]
-    setorder(relevant_leaves_changed_cat)
-    conditions_unchanged_cat <- setdiff(condition_long_step[, c_idx], cat_conds[, c_idx])
-    relevant_leaves_unchanged_cat <- data.table(
-      c_idx = rep(conditions_unchanged_cat, each = nrow(forest)),
-      f_idx = rep(forest[, f_idx], length(conditions_unchanged_cat))
-    )
-    relevant_leaves_cat <- rbind(relevant_leaves_changed_cat, relevant_leaves_unchanged_cat, fill = TRUE)
-    relevant_leaves_cat_list <- relevant_leaves_cat[, .(f_idx = .(f_idx)), by = c_idx]
-  } else {
-    relevant_leaves_cat <- data.table(c_idx = integer(), f_idx = integer())
-  }
-
-  # If cnt conditions exist, calculate matching leaves
-  if (nrow(cnt_conds) != 0) {
-    # Save min, max in cnt params in list columns grouped by variable and merge with cnt conditions
-    cnt_relevant <- cnt[, .(min = .(min), max = .(max)), by = variable]
-    cnt_conds_compact <- copy(cnt_conds)
-    cnt_conds_compact[!is.na(val), `:=`(min = val, max = val)][, val := NULL]
-    cnt_relevant <- cnt_conds_compact[cnt_relevant, on = .(variable), nomatch = NULL]
-    setkey(cnt_relevant, c_idx)
-
-    # If cat conds exist, use only matching subset of potentially relevant leaves for cnt conditions
-    if (nrow(cat_conds) != 0) {
-      cnt_relevant <- cnt_relevant[relevant_leaves_cat_list, on = .(c_idx)]
-    } else {
-      cnt_relevant[, f_idx := NA]
-    }
-
-    # Determine matching leaves for cnt conditions per row
-    cnt_relevant <- cnt_relevant[, .(
-      c_idx,
-      variable,
-      f_idx = Map(
-        function(f_idx, min, max, i.min, i.max) {
-          if (!inherits(f_idx, "logical")) {
-            rel_cnt_min <- i.min[f_idx]
-            rel_cnt_max <- i.max[f_idx]
-            rel_min <- f_idx[which(max > rel_cnt_min)]
-            rel_max <- f_idx[which(min <= rel_cnt_max)]
-          } else {
-            rel_cnt_min <- i.min
-            rel_cnt_max <- i.max
-            rel_min <- which(max > rel_cnt_min)
-            rel_max <- which(min <= rel_cnt_max)
-          }
-          intersect(rel_min, rel_max)
-        },
-        f_idx = f_idx,
-        min = min,
-        max = max,
-        i.min = i.min,
-        i.max = i.max
-      )
-    )]
-
-    # or-combine different conditions on the same feature
-    or_within_row_cnt <- uniqueN(cnt_relevant, by = c("c_idx", "variable")) != nrow(cnt_relevant)
-    if (or_within_row_cnt) {
-      cnt_relevant <- cnt_relevant[, .(f_idx = .(Reduce(union, f_idx))), by = .(c_idx, variable)]
-    }
-
-    # Determine matching leaves for cnt conditions
-    relevant_leaves_changed_cnt <- cnt_relevant[, Reduce(intersect, f_idx), by = c_idx][, .(c_idx, f_idx = V1)]
-    conditions_unchanged_cnt <- setdiff(condition_long_step[, c_idx], cnt_conds[, c_idx])
-    relevant_leaves_unchanged_cnt <- data.table(
-      c_idx = rep(conditions_unchanged_cnt, each = nrow(forest)),
-      f_idx = rep(forest[, f_idx], length(conditions_unchanged_cnt))
-    )
-    relevant_leaves_cnt <- rbind(relevant_leaves_changed_cnt, relevant_leaves_unchanged_cnt)
-
-    # Calculate updates for cnt params matching cnt conditions
-    cnt_new <- merge(
-      merge(relevant_leaves_cnt, cnt_conds, by = "c_idx", allow.cartesian = TRUE, sort = FALSE),
-      cnt,
-      by = c("f_idx", "variable"),
-      all.x = TRUE,
-      allow.cartesian = TRUE,
-      sort = FALSE
-    )
-    cnt_new[!is.na(val), `:=`(min = min.y, max = max.y)]
-    cnt_new[is.na(val), `:=`(min = pmax(min.x, min.y, na.rm = TRUE), max = pmin(max.x, max.y, na.rm = TRUE))]
-    cnt_new <- cnt_new[min <= max & sum(max.x, val, na.rm = TRUE) != min.y, ]
-    # Log scale: point densities and range probabilities multiply into the
-    # leaf weights, where far-tail evidence would otherwise underflow to zero
-    cnt_new[, prob := NA_real_]
+  # Leaf parameters per conditioned variable, aligned with params$forest
+  leaf_cnt <- lapply(stats::setNames(nm = intersect(unique(conds$variable), cnt_cols)), function(v) {
+    rows <- params$cnt[.(leaves, v), on = c("f_idx", "variable"), which = TRUE]
+    lp <- list(min = params$cnt$min[rows], max = params$cnt$max[rows])
     if (family == "truncnorm") {
-      cnt_new[!is.na(val), prob := arf_log_dtruncnorm(val, min.y, max.y, mu, sigma)]
-      cnt_new[is.na(val) & (min == min.y) & (max == max.y), prob := 0]
-      cnt_new[
-        is.na(val) & is.na(prob),
-        prob := arf_log_truncnorm_const(min, max, mu, sigma) - arf_log_truncnorm_const(min.y, max.y, mu, sigma)
-      ]
-    } else if (family == "unif") {
-      cnt_new[!is.na(val), prob := dunif(val, min = min.y, max = max.y, log = TRUE)]
-      cnt_new[is.na(val) & (min == min.y) & (max == max.y), prob := 0]
-      cnt_new[
-        is.na(val) & is.na(prob),
-        prob := log(punif(max, min = min.y, max = max.y) - punif(min, min = min.y, max.y))
-      ]
+      lp$mu <- params$cnt$mu[rows]
+      lp$sigma <- params$cnt$sigma[rows]
+      lp$lognorm <- arf_log_truncnorm_const(lp$min, lp$max, lp$mu, lp$sigma)
     }
-    # Leaves cover (min, max]: ranger sends x <= threshold left
-    cnt_new[!is.na(val) & val == min.y, prob := -Inf]
-    cnt_new[, c("min.x", "max.x", "min.y", "max.y") := NULL]
+    lp
+  })
+  leaf_cat <- lapply(stats::setNames(nm = intersect(unique(conds$variable), cat_cols)), function(v) {
+    lc <- params$cat[variable == v, .(f_idx, val, prob)]
+    lc[, f_idx := match(f_idx, leaves)]
+    lc
+  })
 
-    # cvg_factor stays on the log scale. With or-combined ranges within a row,
-    # it is their log-sum-exp and prob their normalized share (natural scale).
-    if (or_within_row_cnt) {
-      cnt_new[, cvg_factor := max(prob), by = .(f_idx, c_idx, variable)]
-      cnt_new[
-        is.finite(cvg_factor),
-        cvg_factor := cvg_factor + log(sum(exp(prob - cvg_factor))),
-        by = .(f_idx, c_idx, variable)
-      ]
-      cnt_new[, prob := exp(prob - cvg_factor)]
+  # Log likelihood of one point or interval under every leaf matching it
+  cnt_loglik <- function(lp, cmin, cmax, val) {
+    if (!is.na(val)) {
+      hit <- which(lp$min < val & val <= lp$max)
+      w <- if (family == "truncnorm") {
+        arf_log_dtruncnorm(val, lp$min[hit], lp$max[hit], lp$mu[hit], lp$sigma[hit], lognorm = lp$lognorm[hit])
+      } else {
+        stats::dunif(val, lp$min[hit], lp$max[hit], log = TRUE)
+      }
     } else {
-      cnt_new[, `:=`(cvg_factor = prob, prob = 1)]
+      hit <- which(lp$min < cmax & lp$max >= cmin)
+      lmin <- lp$min[hit]
+      lmax <- lp$max[hit]
+      nmin <- pmax(lmin, cmin)
+      nmax <- pmin(lmax, cmax)
+      w <- numeric(length(hit))
+      narrowed <- which(nmin != lmin | nmax != lmax)
+      if (length(narrowed) > 0) {
+        h <- hit[narrowed]
+        w[narrowed] <- if (family == "truncnorm") {
+          arf_log_truncnorm_const(nmin[narrowed], nmax[narrowed], lp$mu[h], lp$sigma[h]) - lp$lognorm[h]
+        } else {
+          log(
+            stats::punif(nmax[narrowed], lmin[narrowed], lmax[narrowed]) -
+              stats::punif(nmin[narrowed], lmin[narrowed], lmax[narrowed])
+          )
+        }
+      }
     }
-
-    # Calculate final set of matching leaves
-    if (nrow(cat_conds) > 0) {
-      relevant_leaves <- merge(relevant_leaves_cnt, relevant_leaves_cat, by = c("c_idx", "f_idx"))[, .(c_idx, f_idx)]
-    } else {
-      relevant_leaves <- relevant_leaves_cnt[, .(c_idx, f_idx)]
-    }
-
-    # If no cnt conditions exist, output empty update table cnt_new for cnt params
-  } else {
-    relevant_leaves <- relevant_leaves_cat[, .(c_idx, f_idx)]
-    cnt_new <- cbind(
-      cnt[FALSE, ],
-      data.table(cvg_factor = numeric(), c_idx = integer(), val = numeric(), prob = numeric())
-    )
+    list(hit = hit, w = w)
   }
 
-  # Calculate updates for cat params matching cat conditions
-  cat_new <- merge(
-    merge(relevant_leaves, cat_conds, by = "c_idx", allow.cartesian = TRUE),
-    cat,
-    by = c("f_idx", "variable", "val")
-  )
+  res <- lapply(split(conds, by = "c_idx", keep.by = FALSE), function(cond) {
+    logw <- log_cvg
+    keep <- rep(TRUE, n_leaves)
+    for (v in unique(cond$variable)) {
+      sub <- cond[variable == v]
+      lv <- rep(-Inf, n_leaves)
+      hit <- logical(n_leaves)
+      if (v %in% cnt_cols) {
+        sub_val <- as.numeric(sub$val)
+        for (k in seq_len(nrow(sub))) {
+          ll <- cnt_loglik(leaf_cnt[[v]], sub$min[k], sub$max[k], sub_val[k])
+          # or-combined values and intervals within a row add up their likelihoods
+          lv[ll$hit] <- arf_logaddexp(lv[ll$hit], ll$w)
+          hit[ll$hit] <- TRUE
+        }
+      } else {
+        lc <- leaf_cat[[v]][val %chin% sub$val, .(p = sum(prob)), by = f_idx]
+        lv[lc$f_idx] <- log(lc$p)
+        hit[lc$f_idx] <- TRUE
+      }
+      keep <- keep & hit
+      logw <- logw + lv
+    }
+    idx <- which(keep)
+    list(f_idx_uncond = leaves[idx], logw = logw[idx])
+  })
+  out <- rbindlist(res, idcol = "c_idx")
+  out[, c_idx := as.integer(c_idx)]
+  out[]
+}
 
-  # Ensure probabilities sum to 1, cvg_factor on the log scale as for cnt
-  cat_new[, cvg_factor := sum(prob), by = .(f_idx, c_idx, variable)]
-  cat_new[, `:=`(prob = prob / cvg_factor, cvg_factor = log(cvg_factor))]
+# log(exp(a) + exp(b)), elementwise and exact when either is -Inf
+arf_logaddexp <- function(a, b) {
+  m <- pmax(a, b)
+  out <- m + log1p(exp(-abs(a - b)))
+  out[m == -Inf] <- -Inf
+  out
+}
 
-  list(cnt_new = cnt_new, cat_new = cat_new, relevant_leaves = relevant_leaves)
+# Conditional leaf parameters for selected (c_idx, f_idx) pairs of a cforde()
+# result, for the variables the evidence conditions on: continuous leaves
+# narrowed to interval evidence or fixed at point evidence, with prob the share
+# of each value or interval of a within-row or-condition (1 otherwise), and the
+# categorical levels the evidence allows, renormalized. Computed on demand so
+# cforde() itself only carries leaf weights.
+#
+# pairs: data.table with c_idx, f_idx, f_idx_uncond. vars: restrict to these.
+arf_cond_leaf_params <- function(params, cparams, pairs, type = c("cnt", "cat"), vars = NULL) {
+  type <- match.arg(type)
+  c_idx <- variable <- f_idx <- f_idx_uncond <- val <- prob <- lw <- m <- e <- n <- family <-
+    NA_share <- mu <- sigma <- i.c_idx <- i.f_idx <- x.prob <- x.NA_share <- NULL
+  meta <- params$meta
+  cols <- if (type == "cnt") meta[family != "multinom", variable] else meta[family == "multinom", variable]
+  if (!is.null(vars)) {
+    cols <- intersect(cols, vars)
+  }
+  conds <- cparams$evidence_prepped[, .(c_idx, variable = as.character(variable), min, max, val)]
+  conds <- conds[variable %in% cols]
+  pairs <- unique(pairs[!is.na(f_idx), .(c_idx, f_idx, f_idx_uncond)])
+  d <- merge(pairs, conds, by = "c_idx", allow.cartesian = TRUE)
+  if (nrow(d) == 0) {
+    return(d[, .(c_idx, f_idx, variable, val)][, prob := numeric()][])
+  }
+
+  if (type == "cat") {
+    d <- params$cat[
+      d,
+      on = .(f_idx = f_idx_uncond, variable, val),
+      nomatch = NULL,
+      .(c_idx = i.c_idx, f_idx = i.f_idx, variable, val, prob = x.prob, NA_share = x.NA_share)
+    ]
+    d[, prob := prob / sum(prob), by = .(c_idx, f_idx, variable)]
+    return(d[])
+  }
+
+  fam <- meta[family != "multinom", unique(family)]
+  d[, val := as.numeric(val)]
+  rows <- params$cnt[.(d$f_idx_uncond, d$variable), on = c("f_idx", "variable"), which = TRUE]
+  lmin <- params$cnt$min[rows]
+  lmax <- params$cnt$max[rows]
+  d[, NA_share := params$cnt$NA_share[rows]]
+  if (fam == "truncnorm") {
+    d[, `:=`(mu = params$cnt$mu[rows], sigma = params$cnt$sigma[rows])]
+  }
+  point <- !is.na(d$val)
+  d[, `:=`(min = fifelse(point, lmin, pmax(lmin, min)), max = fifelse(point, lmax, pmin(lmax, max)))]
+  # Log likelihood of each value or interval, only needed to split or-conditions
+  d[, n := .N, by = .(c_idx, f_idx, variable)]
+  d[, lw := 0]
+  or_rows <- which(d$n > 1)
+  if (length(or_rows) > 0) {
+    p <- or_rows[point[or_rows]]
+    r <- or_rows[!point[or_rows]]
+    if (fam == "truncnorm") {
+      d[p, lw := arf_log_dtruncnorm(val, min, max, mu, sigma)]
+      lognorm <- arf_log_truncnorm_const(lmin[r], lmax[r], d$mu[r], d$sigma[r])
+      d[r, lw := arf_log_truncnorm_const(min, max, mu, sigma) - lognorm]
+    } else {
+      d[p, lw := stats::dunif(val, min, max, log = TRUE)]
+      d[r, lw := log(stats::punif(max, lmin[r], lmax[r]) - stats::punif(min, lmin[r], lmax[r]))]
+    }
+  }
+  # Leaves cover (min, max]: ranger sends x <= threshold left
+  d[point & val == lmin, lw := -Inf]
+  d <- d[min <= max]
+  d[, m := max(lw), by = .(c_idx, f_idx, variable)]
+  d[, e := exp(lw - m)]
+  d[, prob := fifelse(n == 1, 1, e / sum(e)), by = .(c_idx, f_idx, variable)]
+  d[, c("lw", "m", "e", "n", "f_idx_uncond") := NULL]
+  d[]
 }

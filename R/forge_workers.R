@@ -98,7 +98,7 @@ arf_forge_step <- function(
     if (!is.null(cparams)) {
       cond <- merge(
         omega[, .(idx, c_idx, f_idx)],
-        cparams$cnt[, -c("cvg_factor", "f_idx_uncond")],
+        arf_cond_leaf_params(params, cparams, omega, "cnt"),
         by = c('c_idx', 'f_idx'),
         sort = FALSE,
         allow.cartesian = TRUE
@@ -159,7 +159,7 @@ arf_forge_step <- function(
     if (!is.null(cparams)) {
       cond <- merge(
         omega[, .(idx, c_idx, f_idx)],
-        cparams$cat[, -c("cvg_factor", "f_idx_uncond")],
+        arf_cond_leaf_params(params, cparams, omega, "cat"),
         by = c('c_idx', 'f_idx'),
         sort = FALSE,
         allow.cartesian = TRUE
