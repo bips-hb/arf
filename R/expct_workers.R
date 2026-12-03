@@ -55,9 +55,12 @@ arf_expct_step <- function(
       omega[, c_idx := 1]
     }
   } else {
-    omega <- cparams$forest[, .(c_idx, f_idx, f_idx_uncond, wt = cvg)]
+    # cforde() returns a fresh table: rename in place rather than copy it
+    omega <- setnames(cparams$forest, "cvg", "wt")
   }
-  omega <- omega[wt > 0, ]
+  if (!all(omega$wt > 0)) {
+    omega <- omega[wt > 0, ]
+  }
 
   # "or" evidence that nothing satisfies (nomatch = "na"): cforde leaves a
   # single NA leaf, and there is nothing to draw from
