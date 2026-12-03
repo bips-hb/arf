@@ -40,6 +40,7 @@ arf_cforde_step <- function(
     lp <- arf_leaf_params(params, v)
     if (family == "truncnorm") {
       lp$lognorm <- arf_log_truncnorm_const(lp$min, lp$max, lp$mu, lp$sigma)
+      lp$logsigma <- log(lp$sigma)
     }
     lp
   })
@@ -50,11 +51,17 @@ arf_cforde_step <- function(
   })
 
   tn <- family == "truncnorm"
-  res <- lapply(split(conds, by = "c_idx", keep.by = FALSE), function(cond) {
+  cvar <- conds$variable
+  cmin <- as.double(conds$min)
+  cmax <- as.double(conds$max)
+  cval_num <- suppressWarnings(as.numeric(conds$val))
+  cval <- conds$val
+  by_cond <- split(seq_len(nrow(conds)), conds$c_idx)
+  res <- lapply(by_cond, function(rows) {
     # NA marks leaves the evidence excludes
     logw <- log_cvg
-    for (v in unique(cond$variable)) {
-      sub <- cond[variable == v]
+    for (r in split(rows, cvar[rows])) {
+      v <- cvar[r[1]]
       if (v %in% cnt_cols) {
         lp <- leaf_cnt[[v]]
         logw <- .Call(
@@ -65,13 +72,14 @@ arf_cforde_step <- function(
           lp$mu,
           lp$sigma,
           lp$lognorm,
-          as.double(sub$min),
-          as.double(sub$max),
-          as.numeric(sub$val),
+          lp$logsigma,
+          cmin[r],
+          cmax[r],
+          cval_num[r],
           tn
         )
       } else {
-        lc <- leaf_cat[[v]][val %chin% sub$val, .(p = sum(prob)), by = f_idx]
+        lc <- leaf_cat[[v]][val %chin% cval[r], .(p = sum(prob)), by = f_idx]
         hit <- logical(n_leaves)
         hit[lc$f_idx] <- TRUE
         logw[!hit] <- NA
@@ -81,9 +89,12 @@ arf_cforde_step <- function(
     idx <- which(!is.na(logw))
     list(f_idx_uncond = leaves[idx], logw = logw[idx])
   })
-  out <- rbindlist(res, idcol = "c_idx")
-  out[, c_idx := as.integer(c_idx)]
-  out[]
+  n <- vapply(res, function(x) length(x$logw), integer(1))
+  data.table(
+    c_idx = rep.int(as.integer(names(by_cond)), n),
+    f_idx_uncond = unlist(lapply(res, `[[`, "f_idx_uncond"), use.names = FALSE),
+    logw = unlist(lapply(res, `[[`, "logw"), use.names = FALSE)
+  )
 }
 
 # Conditional leaf parameters for selected (c_idx, f_idx) pairs of a cforde()
