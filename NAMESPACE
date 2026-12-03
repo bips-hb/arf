@@ -26,3 +26,4 @@ importFrom(stats,
   rbinom,
   runif
 )
+useDynLib(arf, .registration = TRUE)

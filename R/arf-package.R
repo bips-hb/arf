@@ -43,5 +43,6 @@
 "_PACKAGE"
 
 ## usethis namespace: start
+#' @useDynLib arf, .registration = TRUE
 ## usethis namespace: end
 NULL
