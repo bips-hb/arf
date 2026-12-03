@@ -52,7 +52,11 @@
   draws truncated normal values with its own log-scale inverse-CDF
   sampler, which stays exact far in the tails. truncnorm moves from
   Imports to Suggests. Draws for a given seed differ from earlier
-  versions.
+  versions. The sampler and the truncated normal densities used by
+  [`lik()`](https://bips-hb.github.io/arf/dev/reference/lik.md),
+  [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md) and
+  [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md) are
+  implemented in C, so arf now needs compilation and R \>= 4.1.0.
 - Fix [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md)
   and [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md)
   dropping leaves, or reporting impossible evidence, when evidence lies
