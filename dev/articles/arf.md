@@ -436,8 +436,8 @@ str(x)
 #>  $ Class: Factor w/ 4 levels "1","2","3","4": 1 1 1 1 1 1 1 1 1 1 ...
 str(synth)
 #> 'data.frame':    1000 obs. of  3 variables:
-#>  $ X    : num  -0.3742 -0.0897 0.0322 0.0271 -0.8529 ...
-#>  $ Y    : num  -0.786 0.371 0.548 0.546 -0.247 ...
+#>  $ X    : num  -0.37634 -0.06417 -0.03236 0.00793 -0.80875 ...
+#>  $ Y    : num  -0.821 0.309 0.557 0.556 -0.262 ...
 #>  $ Class: Factor w/ 4 levels "1","2","3","4": 4 3 3 3 4 4 3 2 3 3 ...
 
 # Put it all together
@@ -535,12 +535,12 @@ evi <- data.frame(f_idx = params_iris$forest$f_idx,
 evi$wt <- evi$wt / sum(evi$wt)
 head(evi)
 #>   f_idx           wt
-#> 1     1 4.483113e-04
-#> 2     2 3.997981e-05
-#> 3     3 2.888576e-05
-#> 4     4 8.726013e-04
-#> 5     5 4.433602e-04
-#> 6     6 3.536210e-05
+#> 1     1 1.737302e-04
+#> 2     2 2.907468e-04
+#> 3     3 5.580475e-04
+#> 4     4 7.206819e-05
+#> 5     5 4.393577e-04
+#> 6     6 3.851488e-05
 ```
 
 Each of these methods can be used for conditional sampling as well.
@@ -624,7 +624,7 @@ head(penguins_imp)
 #> 1 Adelie  Torgersen           39.1          18.7               181        3750
 #> 2 Adelie  Torgersen           39.5          17.4               186        3800
 #> 3 Adelie  Torgersen           40.3          18                 195        3250
-#> 4 Adelie  Torgersen           39            18.5               189        3714
+#> 4 Adelie  Torgersen           39.1          18.5               190        3702
 #> 5 Adelie  Torgersen           36.7          19.3               193        3450
 #> 6 Adelie  Torgersen           39.3          20.6               190        3650
 #> # ℹ 2 more variables: sex <fct>, year <int>

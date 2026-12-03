@@ -48,6 +48,27 @@
   process since mirai is not fork-safe. Forked children now ignore the
   parent’s daemons and use the `foreach` path; forcing
   `options(arf.backend = "mirai")` there errors with an explanation
+- [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md)
+  draws truncated normal values with its own log-scale inverse-CDF
+  sampler, which stays exact far in the tails. truncnorm moves from
+  Imports to Suggests. Draws for a given seed differ from earlier
+  versions.
+- Fix [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md)
+  and [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md)
+  dropping leaves, or reporting impossible evidence, when evidence lies
+  far in a leaf’s tail: conditional leaf weights are now computed on the
+  log scale. As in
+  [`lik()`](https://bips-hb.github.io/arf/dev/reference/lik.md),
+  evidence far outside the data under unbounded edge leaves
+  (`finite_bounds = "no"`) is now a valid condition and samples from
+  those leaves, where it used to warn about zero likelihood.
+- Fix [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md)
+  returning means outside interval evidence on the queried variable
+  (e.g. below 7 for `Sepal.Length = ">7"`): leaves narrowed by the
+  evidence now use the truncated mean of their narrowed range
+- Fix [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md)
+  returning 0 for every continuous variable with
+  `forde(family = "unif")`
 - Fix [`lik()`](https://bips-hb.github.io/arf/dev/reference/lik.md)
   returning `Inf` or `-Inf` for queries with many variables, even with
   `log = TRUE` ([\#74](https://github.com/bips-hb/arf/issues/74)).

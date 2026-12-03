@@ -59,8 +59,8 @@ Other contributors:
 ``` r
 # Train ARF and estimate leaf parameters
 arf <- adversarial_rf(iris)
-#> Iteration: 0, Accuracy: 78.19%
-#> Iteration: 1, Accuracy: 42.47%
+#> Iteration: 0, Accuracy: 78.98%
+#> Iteration: 1, Accuracy: 39.66%
 psi <- forde(arf, iris)
 
 # Generate 100 synthetic samples from the iris dataset
@@ -74,13 +74,13 @@ x_synth <- forge(psi, n_synth = 100, evidence = evi)
 # Estimate average log-likelihood
 ll <- lik(psi, iris, arf = arf, log = TRUE)
 mean(ll)
-#> [1] -0.4604258
+#> [1] -0.5599132
 
 # Expectation of Sepal.Length for class setosa
 evi <- data.frame(Species = "setosa")
 expct(psi, query = "Sepal.Length", evidence = evi)
 #>   Sepal.Length
-#> 1     5.022068
+#> 1     5.009657
 
 if (FALSE) { # \dontrun{
 # Parallelization with doParallel

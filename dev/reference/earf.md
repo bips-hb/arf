@@ -45,8 +45,8 @@ Intelligence and Statistics*, pp. 5357-5375.
 ``` r
 # What is the expected values of each feature?
 earf(iris)
-#>   Sepal.Length Sepal.Width Petal.Length Petal.Width   Species
-#> 1     5.843333    3.057333        3.758    1.199333 virginica
+#>   Sepal.Length Sepal.Width Petal.Length Petal.Width Species
+#> 1     5.843333    3.057333        3.758    1.199333  setosa
 
 #' # What is the expected values of Sepal.Length?
 earf(iris, query = "Sepal.Length")
@@ -56,6 +56,6 @@ earf(iris, query = "Sepal.Length")
 # What if we condition on Species = "setosa"?
 earf(iris, query = "Sepal.Length", evidence = data.frame(Species = "setosa"))
 #>   Sepal.Length
-#> 1     5.010467
+#> 1     5.014171
 
 ```

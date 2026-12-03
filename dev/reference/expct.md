@@ -124,8 +124,8 @@ Intelligence and Statistics*, pp. 5357-5375.
 ``` r
 # Train ARF and estimate leaf parameters
 arf <- adversarial_rf(iris)
-#> Iteration: 0, Accuracy: 77.03%
-#> Iteration: 1, Accuracy: 33.22%
+#> Iteration: 0, Accuracy: 79.8%
+#> Iteration: 1, Accuracy: 45.95%
 psi <- forde(arf, iris)
 
 # What is the expected value of Sepal.Length?
@@ -137,19 +137,19 @@ expct(psi, query = "Sepal.Length")
 evi <- data.frame(Species = "setosa")
 expct(psi, query = "Sepal.Length", evidence = evi)
 #>   Sepal.Length
-#> 1     5.026998
+#> 1     5.010467
 
 # Compute expectations for all features other than Species
 expct(psi, evidence = evi)
 #>   Sepal.Length Sepal.Width Petal.Length Petal.Width
-#> 1     5.026998    3.414044     1.542446   0.2771403
+#> 1     5.010467      3.4231       1.4809   0.2537333
 
 # Condition on Species = "setosa" and Petal.Width > 0.3
 evi <- data.frame(Species = "setosa",
                   Petal.Width = ">0.3")
 expct(psi, evidence = evi)
 #>   Sepal.Length Sepal.Width Petal.Length
-#> 1     5.208278    3.515179     1.755113
+#> 1     5.137002    3.515721     1.583908
 
 # Condition on first two rows with some missing values
 evi <- iris[1:2,]

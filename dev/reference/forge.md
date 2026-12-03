@@ -129,8 +129,8 @@ Intelligence and Statistics*, pp. 5357-5375.
 ``` r
 # Train ARF and estimate leaf parameters
 arf <- adversarial_rf(iris)
-#> Iteration: 0, Accuracy: 76.61%
-#> Iteration: 1, Accuracy: 38.8%
+#> Iteration: 0, Accuracy: 79.66%
+#> Iteration: 1, Accuracy: 39.32%
 psi <- forde(arf, iris)
 
 # Generate 100 synthetic samples from the iris dataset
