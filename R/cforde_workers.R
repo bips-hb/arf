@@ -173,6 +173,7 @@ arf_cond_leaf_params <- function(params, cparams, pairs, type = c("cnt", "cat"),
 # A continuous variable's leaf parameters as vectors aligned with
 # params$forest, so callers index them by leaf position instead of joining
 arf_leaf_params <- function(params, v) {
+  . <- NULL
   rows <- params$cnt[.(params$forest$f_idx, v), on = c("f_idx", "variable"), which = TRUE]
   cols <- intersect(c("min", "max", "mu", "sigma", "NA_share"), names(params$cnt))
   stats::setNames(lapply(cols, function(col) params$cnt[[col]][rows]), cols)
