@@ -49,75 +49,41 @@ arf_cforde_step <- function(
     lc
   })
 
-  # Log likelihood of one point or interval under every leaf matching it
-  cnt_loglik <- function(lp, cmin, cmax, val) {
-    if (!is.na(val)) {
-      hit <- which(lp$min < val & val <= lp$max)
-      w <- if (family == "truncnorm") {
-        arf_log_dtruncnorm(val, lp$min[hit], lp$max[hit], lp$mu[hit], lp$sigma[hit], lognorm = lp$lognorm[hit])
-      } else {
-        stats::dunif(val, lp$min[hit], lp$max[hit], log = TRUE)
-      }
-    } else {
-      hit <- which(lp$min < cmax & lp$max >= cmin)
-      lmin <- lp$min[hit]
-      lmax <- lp$max[hit]
-      nmin <- pmax(lmin, cmin)
-      nmax <- pmin(lmax, cmax)
-      w <- numeric(length(hit))
-      narrowed <- which(nmin != lmin | nmax != lmax)
-      if (length(narrowed) > 0) {
-        h <- hit[narrowed]
-        w[narrowed] <- if (family == "truncnorm") {
-          arf_log_truncnorm_const(nmin[narrowed], nmax[narrowed], lp$mu[h], lp$sigma[h]) - lp$lognorm[h]
-        } else {
-          log(
-            stats::punif(nmax[narrowed], lmin[narrowed], lmax[narrowed]) -
-              stats::punif(nmin[narrowed], lmin[narrowed], lmax[narrowed])
-          )
-        }
-      }
-    }
-    list(hit = hit, w = w)
-  }
-
+  tn <- family == "truncnorm"
   res <- lapply(split(conds, by = "c_idx", keep.by = FALSE), function(cond) {
+    # NA marks leaves the evidence excludes
     logw <- log_cvg
-    keep <- rep(TRUE, n_leaves)
     for (v in unique(cond$variable)) {
       sub <- cond[variable == v]
-      lv <- rep(-Inf, n_leaves)
-      hit <- logical(n_leaves)
       if (v %in% cnt_cols) {
-        sub_val <- as.numeric(sub$val)
-        for (k in seq_len(nrow(sub))) {
-          ll <- cnt_loglik(leaf_cnt[[v]], sub$min[k], sub$max[k], sub_val[k])
-          # or-combined values and intervals within a row add up their likelihoods
-          lv[ll$hit] <- arf_logaddexp(lv[ll$hit], ll$w)
-          hit[ll$hit] <- TRUE
-        }
+        lp <- leaf_cnt[[v]]
+        logw <- .Call(
+          C_arf_cforde_cnt,
+          logw,
+          lp$min,
+          lp$max,
+          lp$mu,
+          lp$sigma,
+          lp$lognorm,
+          as.double(sub$min),
+          as.double(sub$max),
+          as.numeric(sub$val),
+          tn
+        )
       } else {
         lc <- leaf_cat[[v]][val %chin% sub$val, .(p = sum(prob)), by = f_idx]
-        lv[lc$f_idx] <- log(lc$p)
+        hit <- logical(n_leaves)
         hit[lc$f_idx] <- TRUE
+        logw[!hit] <- NA
+        logw[lc$f_idx] <- logw[lc$f_idx] + log(lc$p)
       }
-      keep <- keep & hit
-      logw <- logw + lv
     }
-    idx <- which(keep)
+    idx <- which(!is.na(logw))
     list(f_idx_uncond = leaves[idx], logw = logw[idx])
   })
   out <- rbindlist(res, idcol = "c_idx")
   out[, c_idx := as.integer(c_idx)]
   out[]
-}
-
-# log(exp(a) + exp(b)), elementwise and exact when either is -Inf
-arf_logaddexp <- function(a, b) {
-  m <- pmax(a, b)
-  out <- m + log1p(exp(-abs(a - b)))
-  out[m == -Inf] <- -Inf
-  out
 }
 
 # Conditional leaf parameters for selected (c_idx, f_idx) pairs of a cforde()
