@@ -135,26 +135,38 @@ arf_cforde_step <- function(
     cnt_new[!is.na(val), `:=`(min = min.y, max = max.y)]
     cnt_new[is.na(val), `:=`(min = pmax(min.x, min.y, na.rm = TRUE), max = pmin(max.x, max.y, na.rm = TRUE))]
     cnt_new <- cnt_new[min <= max & sum(max.x, val, na.rm = TRUE) != min.y, ]
+    # Log scale: point densities and range probabilities multiply into the
+    # leaf weights, where far-tail evidence would otherwise underflow to zero
     cnt_new[, prob := NA_real_]
     if (family == "truncnorm") {
-      cnt_new[!is.na(val), prob := dtruncnorm(val, a = min.y, b = max.y, mean = mu, sd = sigma) * (val != min.y)]
-      cnt_new[is.na(val) & (min == min.y) & (max == max.y), prob := 1]
+      cnt_new[!is.na(val), prob := arf_log_dtruncnorm(val, min.y, max.y, mu, sigma)]
+      cnt_new[is.na(val) & (min == min.y) & (max == max.y), prob := 0]
       cnt_new[
         is.na(val) & is.na(prob),
-        prob := ptruncnorm(max, a = min.y, b = max.y, mean = mu, sd = sigma) -
-          ptruncnorm(min, a = min.y, max.y, mean = mu, sd = sigma)
+        prob := arf_log_truncnorm_const(min, max, mu, sigma) - arf_log_truncnorm_const(min.y, max.y, mu, sigma)
       ]
     } else if (family == "unif") {
-      cnt_new[!is.na(val), prob := dunif(val, min = min.y, max = max.y) * (val != min.y)]
-      cnt_new[is.na(val) & (min == min.y) & (max == max.y), prob := 1]
-      cnt_new[is.na(val) & is.na(prob), prob := punif(max, min = min.y, max = max.y) - punif(min, min = min.y, max.y)]
+      cnt_new[!is.na(val), prob := dunif(val, min = min.y, max = max.y, log = TRUE)]
+      cnt_new[is.na(val) & (min == min.y) & (max == max.y), prob := 0]
+      cnt_new[
+        is.na(val) & is.na(prob),
+        prob := log(punif(max, min = min.y, max = max.y) - punif(min, min = min.y, max.y))
+      ]
     }
+    # Leaves cover (min, max]: ranger sends x <= threshold left
+    cnt_new[!is.na(val) & val == min.y, prob := -Inf]
     cnt_new[, c("min.x", "max.x", "min.y", "max.y") := NULL]
 
-    # If or-combined cnt condition within rows exist, calculate likelihoods for ranges within leaves and norm to 1
+    # cvg_factor stays on the log scale. With or-combined ranges within a row,
+    # it is their log-sum-exp and prob their normalized share (natural scale).
     if (or_within_row_cnt) {
-      cnt_new[, cvg_factor := sum(prob), by = .(f_idx, c_idx, variable)]
-      cnt_new[, prob := prob / cvg_factor]
+      cnt_new[, cvg_factor := max(prob), by = .(f_idx, c_idx, variable)]
+      cnt_new[
+        is.finite(cvg_factor),
+        cvg_factor := cvg_factor + log(sum(exp(prob - cvg_factor))),
+        by = .(f_idx, c_idx, variable)
+      ]
+      cnt_new[, prob := exp(prob - cvg_factor)]
     } else {
       cnt_new[, `:=`(cvg_factor = prob, prob = 1)]
     }
@@ -182,9 +194,9 @@ arf_cforde_step <- function(
     by = c("f_idx", "variable", "val")
   )
 
-  # Ensure probabilities sum to 1
+  # Ensure probabilities sum to 1, cvg_factor on the log scale as for cnt
   cat_new[, cvg_factor := sum(prob), by = .(f_idx, c_idx, variable)]
-  cat_new[, prob := prob / cvg_factor]
+  cat_new[, `:=`(prob = prob / cvg_factor, cvg_factor = log(cvg_factor))]
 
   list(cnt_new = cnt_new, cat_new = cat_new, relevant_leaves = relevant_leaves)
 }

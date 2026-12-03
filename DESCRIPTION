@@ -35,8 +35,7 @@ Imports:
     data.table,
     foreach,
     ranger,
-    stringr,
-    truncnorm
+    stringr
 Suggests:
     doFuture,
     doParallel,
@@ -49,7 +48,8 @@ Suggests:
     pkgload,
     rmarkdown,
     testthat (>= 3.0.0),
-    tibble
+    tibble,
+    truncnorm
 VignetteBuilder:
     knitr
 Config/roxygen2/version: 8.1.0

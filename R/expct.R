@@ -109,7 +109,6 @@
 #'
 #' @export
 #' @import data.table
-#' @importFrom truncnorm etruncnorm
 #'
 
 expct <- function(

@@ -21,7 +21,7 @@ arf_expct_step <- function(
   # To avoid data.table check issues
   variable <- tree <- f_idx <- cvg <- wt <- V1 <- value <- val <- family <-
     mu <- sigma <- obs <- prob <- f_idx_uncond <- c_idx <- idx <- NA_share <-
-      . <- I <- NULL
+      . <- I <- narrowed <- i.min <- i.max <- min <- max <- NULL
 
   # Prepare the event space
   # Evidence may be leaf weights (f_idx, wt) rather than conditions
@@ -72,6 +72,7 @@ arf_expct_step <- function(
     synth_cnt <- synth_cat <- NULL
     # Continuous data
     if (!all(factor_cols)) {
+      fam <- params$meta[class == 'numeric', unique(family)]
       if (is.null(cparams) || nrow(cparams$cnt) == 0) {
         psi_cond <- data.table()
       } else {
@@ -90,6 +91,13 @@ arf_expct_step <- function(
           psi_cond[, I := 1]
         }
         psi_cond[, prob := NULL]
+        # Interval evidence narrows a leaf's range, where the leaf mean mu no
+        # longer applies: use the model's mean over the narrowed range
+        if (fam == 'truncnorm' && nrow(psi_cond) > 0) {
+          psi_cond[params$cnt, on = .(f_idx_uncond = f_idx, variable), narrowed := min != i.min | max != i.max]
+          psi_cond[is.na(val) & narrowed == TRUE, mu := arf_etruncnorm(min, max, mu, sigma)]
+          psi_cond[, narrowed := NULL]
+        }
       }
       psi <- unique(
         rbind(
@@ -106,6 +114,10 @@ arf_expct_step <- function(
         by = c("c_idx", "f_idx", "variable", "I")
       )[, I := NULL]
       psi[NA_share == 1, wt := 0]
+      if (fam == 'unif') {
+        # unif leaves carry no mu: their mean is the midpoint
+        psi[, mu := (min + max) / 2]
+      }
       cnt <- psi[is.na(val), val := sum(wt * mu) / sum(wt), by = .(c_idx, variable)]
       cnt <- unique(cnt[, .(c_idx, variable, val)])
       synth_cnt <- dcast(cnt, c_idx ~ variable, value.var = 'val')[, c_idx := NULL]

@@ -132,17 +132,6 @@ prep_x <- function(x, verbose = TRUE) {
 }
 
 
-#' Post-process data
-#'
-#' This function prepares output data for forge.
-#'
-#' @param x Input data.frame.
-#' @param params Circuit parameters learned via \code{\link{forde}}.
-#' @param round Round continuous variables to their respective maximum precision in the real data set?
-#'
-#' @import data.table
-#' @keywords internal
-
 # n all-NA rows of the given columns, typed like the training data, for
 # evidence that nothing can satisfy
 arf_na_rows <- function(params, n, round, cols = params$meta$variable) {
@@ -153,6 +142,17 @@ arf_na_rows <- function(params, n, round, cols = params$meta$variable) {
   }))
   post_x(x, params, round)
 }
+
+#' Post-process data
+#'
+#' This function prepares output data for forge.
+#'
+#' @param x Input data.frame.
+#' @param params Circuit parameters learned via \code{\link{forde}}.
+#' @param round Round continuous variables to their respective maximum precision in the real data set?
+#'
+#' @import data.table
+#' @keywords internal
 
 post_x <- function(x, params, round = TRUE) {
   # To avoid data.table check issues
@@ -233,7 +233,6 @@ post_x <- function(x, params, round = TRUE) {
 #'
 #' @import data.table
 #' @importFrom foreach foreach %dopar%
-#' @importFrom truncnorm dtruncnorm ptruncnorm
 #' @importFrom stats dunif punif
 #' @keywords internal
 
@@ -413,8 +412,7 @@ cforde <- function(
   )[, -"variable"]
 
   if (nrow(cvg_new) > 0) {
-    # Use log transformation to avoid overflow
-    cvg_new[, cvg_factor := log(cvg_factor)]
+    # cvg_factor arrives on the log scale
     cvg_new <- cvg_new[, .(cvg_factor = sum(cvg_factor)), keyby = f_idx]
     cvg_new <- cbind(cvg_new, forest_new[!is.na(cvg_arf), .(c_idx, cvg_arf = log(cvg_arf))])
     cvg_new[, `:=`(cvg = cvg_factor + cvg_arf, cvg_factor = NULL, cvg_arf = NULL)]

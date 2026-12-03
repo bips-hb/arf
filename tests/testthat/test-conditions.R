@@ -30,12 +30,12 @@ test_that("categorical conditions work with not", {
 })
 
 test_that("if nomatch='force' and verbose=TRUE, run through with a warning", {
-  # Zero likelihood case (no finite bounds)
+  # Zero likelihood case (no finite bounds): far enough out that the log density overflows
   psi_no <- forde(arf, iris, finite_bounds = "no", parallel = FALSE)
   expect_warning(
     x_synth <- forge(
       psi_no,
-      evidence = data.frame(Sepal.Length = 100),
+      evidence = data.frame(Sepal.Length = 1e200),
       nomatch = "force",
       verbose = TRUE,
       n_synth = 10,
@@ -43,7 +43,7 @@ test_that("if nomatch='force' and verbose=TRUE, run through with a warning", {
     ),
     "All leaves have zero likelihood for some entered evidence rows\\. This is probably because evidence contains an \\(almost\\) impossible combination\\. Sampling from all possible leaves with equal probability \\(can be changed with 'nomatch' argument\\)\\."
   )
-  expect_true(all(!is.na(x_synth) & x_synth$Sepal.Length == 100))
+  expect_true(all(!is.na(x_synth) & x_synth$Sepal.Length == 1e200))
 
   # No matching leaf case (finite bounds)
   psi_global <- forde(arf, iris, finite_bounds = "global", parallel = FALSE)
@@ -62,19 +62,19 @@ test_that("if nomatch='force' and verbose=TRUE, run through with a warning", {
 })
 
 test_that("if nomatch='force' and verbose=FALSE, run through without a warning", {
-  # Zero likelihood case (no finite bounds)
+  # Zero likelihood case (no finite bounds): far enough out that the log density overflows
   psi_no <- forde(arf, iris, finite_bounds = "no", parallel = FALSE)
   expect_silent(
     x_synth <- forge(
       psi_no,
-      evidence = data.frame(Sepal.Length = 100),
+      evidence = data.frame(Sepal.Length = 1e200),
       nomatch = "force",
       verbose = FALSE,
       n_synth = 10,
       parallel = FALSE
     )
   )
-  expect_true(all(!is.na(x_synth) & x_synth$Sepal.Length == 100))
+  expect_true(all(!is.na(x_synth) & x_synth$Sepal.Length == 1e200))
 
   # No matching leaf case (finite bounds)
   psi_global <- forde(arf, iris, finite_bounds = "global", parallel = FALSE)
@@ -92,12 +92,12 @@ test_that("if nomatch='force' and verbose=FALSE, run through without a warning",
 })
 
 test_that("if nomatch='na' and verbose=TRUE, run through with a warning and return NA", {
-  # Zero likelihood case (no finite bounds)
+  # Zero likelihood case (no finite bounds): far enough out that the log density overflows
   psi_no <- forde(arf, iris, finite_bounds = "no", parallel = FALSE)
   expect_warning(
     x_synth <- forge(
       psi_no,
-      evidence = data.frame(Sepal.Length = 100),
+      evidence = data.frame(Sepal.Length = 1e200),
       nomatch = "na",
       verbose = TRUE,
       n_synth = 10,
@@ -105,7 +105,7 @@ test_that("if nomatch='na' and verbose=TRUE, run through with a warning and retu
     ),
     "All leaves have zero likelihood for some entered evidence rows\\. This is probably because evidence contains an \\(almost\\) impossible combination\\. Returning NA for those rows \\(can be changed with 'nomatch' argument\\)\\."
   )
-  expect_true(all(is.na(x_synth[, -1]) & x_synth$Sepal.Length == 100))
+  expect_true(all(is.na(x_synth[, -1]) & x_synth$Sepal.Length == 1e200))
 
   # No matching leaf case (finite bounds)
   psi_global <- forde(arf, iris, finite_bounds = "global", parallel = FALSE)
@@ -124,19 +124,19 @@ test_that("if nomatch='na' and verbose=TRUE, run through with a warning and retu
 })
 
 test_that("if nomatch='na' and verbose=FALSE, run through without a warning and return NA", {
-  # Zero likelihood case (no finite bounds)
+  # Zero likelihood case (no finite bounds): far enough out that the log density overflows
   psi_no <- forde(arf, iris, finite_bounds = "no", parallel = FALSE)
   expect_silent(
     x_synth <- forge(
       psi_no,
-      evidence = data.frame(Sepal.Length = 100),
+      evidence = data.frame(Sepal.Length = 1e200),
       nomatch = "na",
       verbose = FALSE,
       n_synth = 10,
       parallel = FALSE
     )
   )
-  expect_true(all(is.na(x_synth[, -1]) & x_synth$Sepal.Length == 100))
+  expect_true(all(is.na(x_synth[, -1]) & x_synth$Sepal.Length == 1e200))
 
   # No matching leaf case (finite bounds)
   psi_global <- forde(arf, iris, finite_bounds = "global", parallel = FALSE)
@@ -153,6 +153,17 @@ test_that("if nomatch='na' and verbose=FALSE, run through without a warning and 
   expect_true(all(is.na(x_synth[, -1]) & x_synth$Sepal.Length == 100))
 })
 
+test_that("far-out evidence under unbounded edge leaves samples from those leaves", {
+  # The density at 100 is tiny but positive with finite_bounds = "no", so this
+  # is a valid condition, not an impossible one
+  psi_no <- forde(arf, iris, finite_bounds = "no", parallel = FALSE)
+  expect_silent(
+    x_synth <- forge(psi_no, evidence = data.frame(Sepal.Length = 100), n_synth = 20, verbose = TRUE, parallel = FALSE)
+  )
+  expect_false(anyNA(x_synth))
+  expect_true(all(x_synth$Sepal.Length == 100))
+})
+
 test_that("interval evidence that splits leaves draws sub-leaf areas", {
   set.seed(3)
   x <- forge(psi, evidence = data.frame(Sepal.Length = "(5.3, 5.9)"), n_synth = 30, parallel = FALSE)
@@ -162,7 +173,7 @@ test_that("interval evidence that splits leaves draws sub-leaf areas", {
 
 test_that("evidence_row_mode = 'or' with impossible evidence follows nomatch", {
   psi_no <- forde(arf, iris, finite_bounds = "no", parallel = FALSE)
-  evi <- data.frame(Sepal.Length = c(100, 200))
+  evi <- data.frame(Sepal.Length = c(1e200, 2e200))
   expect_warning(
     x_force <- forge(
       psi_no,
