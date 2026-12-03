@@ -21,7 +21,7 @@ arf_expct_step <- function(
   # To avoid data.table check issues
   variable <- tree <- f_idx <- cvg <- wt <- V1 <- value <- val <- family <-
     mu <- sigma <- obs <- prob <- f_idx_uncond <- c_idx <- idx <- NA_share <-
-      . <- I <- narrowed <- i.min <- i.max <- min <- max <- x <- wx <- point <- NULL
+      . <- I <- narrowed <- i.min <- i.max <- min <- max <- x <- wx <- point <- lo <- hi <- all_point <- NULL
 
   # Prepare the event space
   # Evidence may be leaf weights (f_idx, wt) rather than conditions
@@ -108,23 +108,28 @@ arf_expct_step <- function(
       }
       cnt_vars <- intersect(params$meta[family != 'multinom', variable], query)
       synth_cnt <- data.table(c_idx = c_ids)
+      leaf <- match(om$f_idx_uncond, params$forest$f_idx)
+      grp <- match(om$c_idx, c_ids)
       for (v in cnt_vars) {
-        rows <- params$cnt[.(om$f_idx_uncond, v), on = c("f_idx", "variable"), which = TRUE]
-        x <- if (fam == 'unif') (params$cnt$min[rows] + params$cnt$max[rows]) / 2 else params$cnt$mu[rows]
+        lp <- arf_leaf_params(params, v)
+        x <- if (fam == 'unif') ((lp$min + lp$max) / 2)[leaf] else lp$mu[leaf]
         w <- om$wt
-        w[params$cnt$NA_share[rows] == 1] <- 0
-        d <- data.table(c_idx = om$c_idx, wt = w, x = x, point = 0L)
+        w[(lp$NA_share == 1)[leaf]] <- 0
         cv <- cond[[v]]
         if (!is.null(cv)) {
-          d <- rbind(d[!om$idx %in% cv$idx], cv[, .(c_idx, wt, x, point)])
+          w[om$idx %in% cv$idx] <- 0
         }
-        d[, wx := wt * x]
-        agg <- d[, .(swx = sum(wx), sw = sum(wt), lo = min(x), hi = max(x), all_point = min(point)), keyby = c_idx]
-        val <- agg$swx / agg$sw
+        sums <- arf_rowsum(cbind(w * x, w), grp, length(c_ids))
+        if (!is.null(cv)) {
+          sums <- sums + arf_rowsum(cbind(cv$wt * cv$x, cv$wt), match(cv$c_idx, c_ids), length(c_ids))
+        }
+        val <- sums[, 1] / sums[, 2]
         # A single point value is returned as is, whatever the weights
-        single <- agg$all_point == 1L & agg$lo == agg$hi
-        val[single] <- agg$lo[single]
-        set(synth_cnt, j = v, value = val[match(c_ids, agg$c_idx)])
+        if (!is.null(cv) && any(cv$point == 1L)) {
+          pts <- cv[, .(lo = min(x), hi = max(x), all_point = min(point)), by = c_idx][all_point == 1L & lo == hi]
+          val[match(pts$c_idx, c_ids)] <- pts$lo
+        }
+        set(synth_cnt, j = v, value = val)
       }
       synth_cnt[, c_idx := NULL]
     }

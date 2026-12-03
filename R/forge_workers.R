@@ -119,13 +119,14 @@ arf_forge_step <- function(
     }
     cnt_vars <- params$meta[family != 'multinom', variable]
     synth_cnt <- stats::setNames(vector("list", length(cnt_vars)), cnt_vars)
+    leaf <- match(leaf_drawn, params$forest$f_idx)
     for (v in cnt_vars) {
-      rows <- params$cnt[.(leaf_drawn, v), on = c("f_idx", "variable"), which = TRUE]
-      a <- params$cnt$min[rows]
-      b <- params$cnt$max[rows]
-      m <- params$cnt$mu[rows]
-      s <- params$cnt$sigma[rows]
-      na_share <- params$cnt$NA_share[rows]
+      lp <- arf_leaf_params(params, v)
+      a <- lp$min[leaf]
+      b <- lp$max[leaf]
+      m <- lp$mu[leaf]
+      s <- lp$sigma[leaf]
+      na_share <- lp$NA_share[leaf]
       val <- rep(NA_real_, n_drawn)
       cv <- cond[[v]]
       if (!is.null(cv)) {

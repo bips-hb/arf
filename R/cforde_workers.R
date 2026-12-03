@@ -37,11 +37,8 @@ arf_cforde_step <- function(
 
   # Leaf parameters per conditioned variable, aligned with params$forest
   leaf_cnt <- lapply(stats::setNames(nm = intersect(unique(conds$variable), cnt_cols)), function(v) {
-    rows <- params$cnt[.(leaves, v), on = c("f_idx", "variable"), which = TRUE]
-    lp <- list(min = params$cnt$min[rows], max = params$cnt$max[rows])
+    lp <- arf_leaf_params(params, v)
     if (family == "truncnorm") {
-      lp$mu <- params$cnt$mu[rows]
-      lp$sigma <- params$cnt$sigma[rows]
       lp$lognorm <- arf_log_truncnorm_const(lp$min, lp$max, lp$mu, lp$sigma)
     }
     lp
@@ -194,4 +191,12 @@ arf_cond_leaf_params <- function(params, cparams, pairs, type = c("cnt", "cat"),
   d[, prob := fifelse(n == 1, 1, e / sum(e)), by = .(c_idx, f_idx, variable)]
   d[, c("lw", "m", "e", "n", "f_idx_uncond") := NULL]
   d[]
+}
+
+# A continuous variable's leaf parameters as vectors aligned with
+# params$forest, so callers index them by leaf position instead of joining
+arf_leaf_params <- function(params, v) {
+  rows <- params$cnt[.(params$forest$f_idx, v), on = c("f_idx", "variable"), which = TRUE]
+  cols <- intersect(c("min", "max", "mu", "sigma", "NA_share"), names(params$cnt))
+  stats::setNames(lapply(cols, function(col) params$cnt[[col]][rows]), cols)
 }
