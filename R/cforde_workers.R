@@ -23,7 +23,7 @@ arf_cforde_step <- function(
   family
 ) {
   # To avoid data.table check issues
-  c_idx <- variable <- val <- prob <- f_idx <- NULL
+  . <- c_idx <- variable <- val <- prob <- f_idx <- NULL
 
   # Define subset of conditions for step_
   index_start <- conds_conditioned[(step_ - 1) * stepsize + 1]
@@ -133,7 +133,7 @@ arf_logaddexp <- function(a, b) {
 # pairs: data.table with c_idx, f_idx, f_idx_uncond. vars: restrict to these.
 arf_cond_leaf_params <- function(params, cparams, pairs, type = c("cnt", "cat"), vars = NULL) {
   type <- match.arg(type)
-  c_idx <- variable <- f_idx <- f_idx_uncond <- val <- prob <- lw <- m <- e <- n <- family <-
+  . <- c_idx <- variable <- f_idx <- f_idx_uncond <- val <- prob <- lw <- m <- e <- n <- family <-
     NA_share <- mu <- sigma <- i.c_idx <- i.f_idx <- x.prob <- x.NA_share <- NULL
   meta <- params$meta
   cols <- if (type == "cnt") meta[family != "multinom", variable] else meta[family == "multinom", variable]
