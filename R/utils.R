@@ -373,7 +373,9 @@ cforde <- function(
   # Normalize the log weights into leaf weights, per condition ("separate") or
   # over all rows of the evidence ("or"). Groups whose leaves all have zero
   # likelihood are drawn uniformly (nomatch = "force") or dropped ("na").
-  leaves_new <- relevant_leaves[!is.na(f_idx), .(f_idx, c_idx, f_idx_uncond, logw)]
+  # Normalized in place: these tables have one row per matching leaf and
+  # condition, so copies dominate at many conditions
+  leaves_new <- if (anyNA(relevant_leaves$f_idx)) relevant_leaves[!is.na(f_idx)] else relevant_leaves
   if (nrow(leaves_new) == 0) {
     leaves_new[, cvg := numeric()]
   } else {
@@ -409,11 +411,14 @@ cforde <- function(
   }
 
   # Conditions left without a leaf get a single NA leaf
-  forest_new <- leaves_new[cvg > 0, .(f_idx, c_idx, f_idx_uncond, cvg)]
-  forest_new_noleaf <- data.table(c_idx = setdiff(unique(relevant_leaves$c_idx), unique(forest_new$c_idx)))[,
-    f_idx := NA_integer_
-  ]
-  forest_new <- rbind(forest_new, forest_new_noleaf, fill = TRUE)
+  leaves_new[, intersect(c("logw", "grp", "w"), names(leaves_new)) := NULL]
+  forest_new <- if (all(leaves_new$cvg > 0)) leaves_new else leaves_new[cvg > 0]
+  appended <- FALSE
+  noleaf <- setdiff(unique(relevant_leaves$c_idx), unique(forest_new$c_idx))
+  if (length(noleaf) > 0) {
+    forest_new <- rbind(forest_new, data.table(c_idx = noleaf, f_idx = NA_integer_), fill = TRUE)
+    appended <- TRUE
+  }
   if (row_mode == "or") {
     if (forest_new[, all(is.na(f_idx))]) {
       # "or" is one condition: one NA leaf, so callers return NA rows rather
@@ -436,10 +441,15 @@ cforde <- function(
       f_idx_uncond = rep(forest$f_idx, k),
       cvg = rep(forest$cvg, k)
     )
-    forest_new <- rbind(forest_new, forest_new_unconditioned)
+    forest_new <- rbind(forest_new, forest_new_unconditioned, use.names = TRUE)
+    appended <- TRUE
   }
 
-  setorder(setcolorder(forest_new, c("f_idx", "c_idx", "f_idx_uncond", "cvg")), c_idx, f_idx, f_idx_uncond)
+  # Step results arrive ordered by condition and leaf
+  setcolorder(forest_new, c("f_idx", "c_idx", "f_idx_uncond", "cvg"))
+  if (appended) {
+    setorder(forest_new, c_idx, f_idx, f_idx_uncond)
+  }
 
   # Conditional leaf parameters come from arf_cond_leaf_params() for the leaves
   # a caller needs
