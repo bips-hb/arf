@@ -56,6 +56,6 @@ earf(iris, query = "Sepal.Length")
 # What if we condition on Species = "setosa"?
 earf(iris, query = "Sepal.Length", evidence = data.frame(Species = "setosa"))
 #>   Sepal.Length
-#> 1     5.014171
+#> 1     5.015506
 
 ```

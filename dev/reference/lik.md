@@ -112,35 +112,35 @@ Intelligence and Statistics*, pp. 5357-5375.
 ``` r
 # Train ARF and estimate leaf parameters
 arf <- adversarial_rf(iris)
-#> Iteration: 0, Accuracy: 77.93%
-#> Iteration: 1, Accuracy: 37.37%
+#> Iteration: 0, Accuracy: 74.83%
+#> Iteration: 1, Accuracy: 40.8%
 psi <- forde(arf, iris)
 
 # Estimate average log-likelihood
 ll <- lik(psi, iris, arf = arf, log = TRUE)
 mean(ll)
-#> [1] -0.5764618
+#> [1] -0.4836595
 
 # Identical but slower
 ll <- lik(psi, iris, log = TRUE)
 #> Warning: For total evidence queries, it is faster to include the pre-trained arf.
 mean(ll)
-#> [1] -0.5764618
+#> [1] -0.4836595
 
 # Partial evidence query
 lik(psi, query = iris[1, 1:3])
-#> [1] 0.8574031
+#> [1] 0.3808512
 
 # Condition on Species = "setosa"
 evi <- data.frame(Species = "setosa")
 lik(psi, query = iris[1, 1:3], evidence = evi)
-#> [1] 1.955458
+#> [1] 1.479362
 
 # Condition on Species = "setosa" and Petal.Width > 0.3
 evi <- data.frame(Species = "setosa",
                   Petal.Width = ">0.3")
 lik(psi, query = iris[1, 1:3], evidence = evi)
-#> [1] 1.57318
+#> [1] 1.436341
 
 if (FALSE) { # \dontrun{
 # Parallelization with doParallel

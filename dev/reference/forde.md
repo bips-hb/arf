@@ -125,8 +125,8 @@ treatment effects using random forests. *J. Am. Stat. Assoc.*,
 ``` r
 # Train ARF and estimate leaf parameters
 arf <- adversarial_rf(iris)
-#> Iteration: 0, Accuracy: 79.19%
-#> Iteration: 1, Accuracy: 44.93%
+#> Iteration: 0, Accuracy: 81.54%
+#> Iteration: 1, Accuracy: 42.03%
 psi <- forde(arf, iris)
 
 # Generate 100 synthetic samples from the iris dataset
@@ -140,13 +140,13 @@ x_synth <- forge(psi, n_synth = 100, evidence = evi)
 # Estimate average log-likelihood
 ll <- lik(psi, iris, arf = arf, log = TRUE)
 mean(ll)
-#> [1] -0.5357371
+#> [1] -0.5582779
 
 # Expectation of Sepal.Length for class setosa
 evi <- data.frame(Species = "setosa")
 expct(psi, query = "Sepal.Length", evidence = evi)
 #>   Sepal.Length
-#> 1     5.022845
+#> 1     5.013482
 
 if (FALSE) { # \dontrun{
 # Parallelization with doParallel

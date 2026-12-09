@@ -21,6 +21,13 @@
   processing conditions in bounded blocks: 3 to 8x lower than arf 0.2.5
   in our benchmarks, at equal or up to 15% lower run time (tune via
   `options(arf.block_rows)`, see `?arf-options`)
+- Speed up unconditional
+  [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md) and
+  reduce its memory use: it now draws each variable’s column directly
+  instead of building and reshaping a long table of all draws and
+  variables. With categorical features it runs about 4x faster, and
+  memory drops about 3x in our benchmarks. Draws for a given seed differ
+  from earlier versions.
 - Reduce memory and dispatch overhead in
   [`forde()`](https://bips-hb.github.io/arf/dev/reference/forde.md)
   (fused per-tree parameter pass, per-tree coverage) and

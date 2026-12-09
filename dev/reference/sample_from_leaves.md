@@ -93,8 +93,8 @@ Intelligence and Statistics*, pp. 5357-5375.
 
 ``` r
 arf <- adversarial_rf(iris)
-#> Iteration: 0, Accuracy: 77.93%
-#> Iteration: 1, Accuracy: 39.73%
+#> Iteration: 0, Accuracy: 75.59%
+#> Iteration: 1, Accuracy: 40.27%
 
 # Minimally processed output (factors as character)
 x_synth <- sample_from_leaves(arf, iris)

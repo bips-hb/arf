@@ -466,8 +466,8 @@ synthetic datapoints. Resulting data are plotted side by side.</p>
 <span><span class="co">#&gt;  $ Class: Factor w/ 4 levels "1","2","3","4": 1 1 1 1 1 1 1 1 1 1 ...</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">synth</span><span class="op">)</span></span>
 <span><span class="co">#&gt; 'data.frame':    1000 obs. of  3 variables:</span></span>
-<span><span class="co">#&gt;  $ X    : num  -0.37634 -0.06417 -0.03236 0.00793 -0.80875 ...</span></span>
-<span><span class="co">#&gt;  $ Y    : num  -0.821 0.309 0.557 0.556 -0.262 ...</span></span>
+<span><span class="co">#&gt;  $ X    : num  -0.37634 -0.08943 0.02517 0.00163 -0.92194 ...</span></span>
+<span><span class="co">#&gt;  $ Y    : num  -0.8 0.353 0.549 0.556 -0.232 ...</span></span>
 <span><span class="co">#&gt;  $ Class: Factor w/ 4 levels "1","2","3","4": 4 3 3 3 4 4 3 2 3 3 ...</span></span>
 <span></span>
 <span><span class="co"># Put it all together</span></span>
@@ -548,12 +548,12 @@ warning.</p>
 <span><span class="va">evi</span><span class="op">$</span><span class="va">wt</span> <span class="op">&lt;-</span> <span class="va">evi</span><span class="op">$</span><span class="va">wt</span> <span class="op">/</span> <span class="fu"><a href="https://rdrr.io/r/base/sum.html" class="external-link">sum</a></span><span class="op">(</span><span class="va">evi</span><span class="op">$</span><span class="va">wt</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">evi</span><span class="op">)</span></span>
 <span><span class="co">#&gt;   f_idx           wt</span></span>
-<span><span class="co">#&gt; 1     1 1.737302e-04</span></span>
-<span><span class="co">#&gt; 2     2 2.907468e-04</span></span>
-<span><span class="co">#&gt; 3     3 5.580475e-04</span></span>
-<span><span class="co">#&gt; 4     4 7.206819e-05</span></span>
-<span><span class="co">#&gt; 5     5 4.393577e-04</span></span>
-<span><span class="co">#&gt; 6     6 3.851488e-05</span></span></code></pre></div>
+<span><span class="co">#&gt; 1     1 1.041469e-03</span></span>
+<span><span class="co">#&gt; 2     2 3.750439e-04</span></span>
+<span><span class="co">#&gt; 3     3 6.059626e-04</span></span>
+<span><span class="co">#&gt; 4     4 4.939564e-04</span></span>
+<span><span class="co">#&gt; 5     5 1.411009e-03</span></span>
+<span><span class="co">#&gt; 6     6 1.991464e-05</span></span></code></pre></div>
 <p>Each of these methods can be used for conditional sampling as
 well.</p>
 <div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
@@ -623,7 +623,7 @@ conditional on the non-NA values (<code>species</code> and
 <span><span class="co">#&gt; <span style="color: #BCBCBC;">1</span> Adelie  Torgersen           39.1          18.7               181        <span style="text-decoration: underline;">3</span>750</span></span>
 <span><span class="co">#&gt; <span style="color: #BCBCBC;">2</span> Adelie  Torgersen           39.5          17.4               186        <span style="text-decoration: underline;">3</span>800</span></span>
 <span><span class="co">#&gt; <span style="color: #BCBCBC;">3</span> Adelie  Torgersen           40.3          18                 195        <span style="text-decoration: underline;">3</span>250</span></span>
-<span><span class="co">#&gt; <span style="color: #BCBCBC;">4</span> Adelie  Torgersen           39.1          18.5               190        <span style="text-decoration: underline;">3</span>702</span></span>
+<span><span class="co">#&gt; <span style="color: #BCBCBC;">4</span> Adelie  Torgersen           39.1          18.5               189        <span style="text-decoration: underline;">3</span>704</span></span>
 <span><span class="co">#&gt; <span style="color: #BCBCBC;">5</span> Adelie  Torgersen           36.7          19.3               193        <span style="text-decoration: underline;">3</span>450</span></span>
 <span><span class="co">#&gt; <span style="color: #BCBCBC;">6</span> Adelie  Torgersen           39.3          20.6               190        <span style="text-decoration: underline;">3</span>650</span></span>
 <span><span class="co">#&gt; <span style="color: #949494;"># ℹ 2 more variables: sex &lt;fct&gt;, year &lt;int&gt;</span></span></span></code></pre></div>
