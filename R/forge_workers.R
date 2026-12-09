@@ -24,7 +24,7 @@ arf_forge_step <- function(
   # To avoid data.table check issues
   tree <- cvg <- leaf <- idx <- family <- mu <- sigma <- prob <- dat <-
     variable <- relation <- wt <- j <- f_idx <- val <- . <- step_x <- c_idx <-
-      f_idx_uncond <- N <- I <- V1 <- min <- max <- NA_share <- tn_left <- tn_near <- tn_d <- NULL
+      f_idx_uncond <- min <- max <- NA_share <- NULL
 
   # Prepare the event space
   # Evidence may be leaf weights (f_idx, wt) rather than conditions
@@ -80,79 +80,110 @@ arf_forge_step <- function(
     setcolorder(omega, "idx")
   }
 
+  # Simulate one column per variable for the draws with a leaf (idx order). Rows
+  # without one ("separate" evidence with nomatch = "na") are added further down.
+  idx_drawn <- omega[!is.na(f_idx_uncond), idx]
+  leaf_drawn <- omega[!is.na(f_idx_uncond), f_idx_uncond]
+  n_drawn <- length(idx_drawn)
+  pos <- integer(nrow(omega))
+  pos[idx_drawn] <- seq_len(n_drawn)
+  na_shares <- list()
+
   # Simulate continuous data
   synth_cnt <- synth_cat <- NULL
   if (!all(factor_cols)) {
     fam <- params$meta[family != 'multinom', unique(family)]
-    if (is.null(cparams)) {
-      psi_cond <- data.table()
-    } else {
-      psi_cond <- merge(
-        omega,
+    # Conditions override the drawn leaf's parameters for their variables
+    cond <- NULL
+    if (!is.null(cparams)) {
+      cond <- merge(
+        omega[, .(idx, c_idx, f_idx)],
         cparams$cnt[, -c("cvg_factor", "f_idx_uncond")],
         by = c('c_idx', 'f_idx'),
         sort = FALSE,
         allow.cartesian = TRUE
       )[prob > 0, ]
       # draw sub-leaf areas (resulting from within-row or-conditions)
-      if (any(psi_cond[, prob != 1])) {
-        psi_cond[, I := .I]
-        psi_cond <- psi_cond[
-          sort(c(
-            psi_cond[prob == 1, I],
-            psi_cond[prob > 0 & prob < 1, fifelse(.N > 1, resample(I, 1, prob = prob), 0), by = .(variable, idx)][, V1]
-          )),
-          -"I"
-        ]
+      if (any(cond[, prob != 1])) {
+        setorder(cond, idx, variable)
+        cond <- cond[arf_sample_groups(rleid(idx, variable), prob)]
       }
-      psi_cond[, prob := NULL]
+      cond <- split(
+        cond[, .(variable, pos = pos[idx], min, max, mu, sigma, val, NA_share)][pos > 0],
+        by = "variable",
+        keep.by = FALSE
+      )
     }
-    psi <- unique(
-      rbind(
-        psi_cond,
-        merge(omega, params$cnt, by.x = 'f_idx_uncond', by.y = 'f_idx', sort = FALSE, allow.cartesian = TRUE)[,
-          val := NA_real_
-        ]
-      ),
-      by = c("idx", "variable")
-    )
-    if (fam == 'truncnorm') {
-      psi[is.na(val), val := arf_rtruncnorm(.N, min, max, mu, sigma)]
-      psi[is.na(val), val := mu]
-    } else if (fam == 'unif') {
-      psi[is.na(val), val := stats::runif(.N, min = min, max = max)]
+    cnt_vars <- params$meta[family != 'multinom', variable]
+    synth_cnt <- stats::setNames(vector("list", length(cnt_vars)), cnt_vars)
+    for (v in cnt_vars) {
+      rows <- params$cnt[.(leaf_drawn, v), on = c("f_idx", "variable"), which = TRUE]
+      a <- params$cnt$min[rows]
+      b <- params$cnt$max[rows]
+      m <- params$cnt$mu[rows]
+      s <- params$cnt$sigma[rows]
+      na_share <- params$cnt$NA_share[rows]
+      val <- rep(NA_real_, n_drawn)
+      cv <- cond[[v]]
+      if (!is.null(cv)) {
+        a[cv$pos] <- cv$min
+        b[cv$pos] <- cv$max
+        m[cv$pos] <- cv$mu
+        s[cv$pos] <- cv$sigma
+        na_share[cv$pos] <- cv$NA_share
+        val[cv$pos] <- cv$val
+      }
+      todo <- which(is.na(val))
+      if (fam == 'truncnorm') {
+        val[todo] <- arf_rtruncnorm(length(todo), a[todo], b[todo], m[todo], s[todo])
+        todo <- todo[is.na(val[todo])]
+        val[todo] <- m[todo]
+      } else if (fam == 'unif') {
+        val[todo] <- stats::runif(length(todo), min = a[todo], max = b[todo])
+      }
+      synth_cnt[[v]] <- val
+      na_shares[[v]] <- na_share
     }
-    NA_share_cnt <- psi[, .(idx, variable, NA_share)]
-    synth_cnt <- dcast(psi, idx ~ variable, value.var = 'val')[, idx := NULL]
+    setDT(synth_cnt)
   }
 
   # Simulate categorical data
   if (any(factor_cols)) {
-    if (is.null(cparams)) {
-      psi <- merge(omega, params$cat, by.x = 'f_idx_uncond', by.y = 'f_idx', sort = FALSE, allow.cartesian = TRUE)
-    } else {
-      psi_cond <- merge(
-        omega,
+    cat_params <- params$cat
+    if (!identical(key(cat_params)[1:2], c("f_idx", "variable"))) {
+      cat_params <- setkeyv(copy(cat_params), c("f_idx", "variable"))
+    }
+    group <- rleid(cat_params$f_idx, cat_params$variable)
+    cumprob <- .Call(C_arf_group_cumprob, group, as.double(cat_params$prob))
+    cond <- NULL
+    if (!is.null(cparams)) {
+      cond <- merge(
+        omega[, .(idx, c_idx, f_idx)],
         cparams$cat[, -c("cvg_factor", "f_idx_uncond")],
         by = c('c_idx', 'f_idx'),
         sort = FALSE,
         allow.cartesian = TRUE
       )
-      psi_uncond <- merge(
-        omega,
-        params$cat,
-        by.x = 'f_idx_uncond',
-        by.y = 'f_idx',
-        sort = FALSE,
-        allow.cartesian = TRUE
-      )
-      psi_uncond_relevant <- psi_uncond[!psi_cond, on = .(idx, variable)]
-      psi <- rbind(psi_cond, psi_uncond_relevant)
+      setorder(cond, idx, variable)
+      cond <- cond[arf_sample_groups(rleid(idx, variable), prob)]
+      cond <- split(cond[, .(variable, pos = pos[idx], val, NA_share)][pos > 0], by = "variable", keep.by = FALSE)
     }
-    psi[prob < 1, val := sample(val, 1, prob = prob), by = .(variable, idx)]
-    psi <- unique(psi[, .(idx, variable, val, NA_share)])
-    NA_share_cat <- psi[, .(idx, variable, NA_share)]
-    synth_cat <- dcast(psi, idx ~ variable, value.var = 'val')[, idx := NULL]
+    cat_vars <- params$meta[family == 'multinom', variable]
+    synth_cat <- stats::setNames(vector("list", length(cat_vars)), cat_vars)
+    for (v in cat_vars) {
+      first <- cat_params[.(leaf_drawn, v), which = TRUE, mult = "first"]
+      rows <- arf_sample_groups(cumprob = cumprob, draw = group[first])
+      val <- cat_params$val[rows]
+      na_share <- cat_params$NA_share[rows]
+      cv <- cond[[v]]
+      if (!is.null(cv)) {
+        val[cv$pos] <- cv$val
+        na_share[cv$pos] <- cv$NA_share
+      }
+      synth_cat[[v]] <- val
+      na_shares[[v]] <- na_share
+    }
+    setDT(synth_cat)
   }
 
   # Combine, optionally impose constraint(s)
@@ -166,10 +197,9 @@ arf_forge_step <- function(
 
   if (sample_NAs) {
     setDT(x_synth)
-    NA_share <- rbind(NA_share_cnt, NA_share_cat)
-    setorder(NA_share[, variable := factor(variable, levels = params$meta[, variable])], variable, idx)
-    NA_share[, dat := stats::rbinom(.N, 1, prob = NA_share)]
-    x_synth[dcast(NA_share, formula = idx ~ variable, value.var = "dat")[, -"idx"] == 1] <- NA
+    for (v in params$meta$variable) {
+      set(x_synth, which(stats::rbinom(n_drawn, 1, prob = na_shares[[v]]) == 1), v, NA)
+    }
     x_synth <- post_x(x_synth, params, round)
   }
   if (evidence_row_mode == "separate" & any(omega[, is.na(f_idx)])) {
@@ -197,4 +227,15 @@ arf_forge_step <- function(
     x_synth <- post_x(x_synth, params, round)
   }
   x_synth
+}
+
+# One row per group of a long table sorted by group (ids consecutive from 1),
+# drawn with probability `prob` within its group, for each group in `draw`
+# (default: every group once). Pass `cumprob` instead of `group` and `prob` to
+# reuse it across calls.
+arf_sample_groups <- function(group, prob, draw = seq_len(max(group, 0L)), cumprob = NULL) {
+  if (is.null(cumprob)) {
+    cumprob <- .Call(C_arf_group_cumprob, as.integer(group), as.double(prob))
+  }
+  findInterval(draw - 1 + stats::runif(length(draw)), cumprob, left.open = TRUE) + 1L
 }
