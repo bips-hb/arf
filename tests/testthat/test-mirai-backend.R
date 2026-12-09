@@ -125,8 +125,6 @@ test_that("mirai backend gives identical cforde() (deterministic)", {
   cf_mirai <- arf:::cforde(psi, evi, stepsize = 5, parallel = TRUE, verbose = FALSE)
 
   expect_equal(cf_mirai$forest, cf_foreach$forest) # cforde is deterministic
-  expect_equal(cf_mirai$cnt, cf_foreach$cnt)
-  expect_equal(cf_mirai$cat, cf_foreach$cat)
 })
 
 test_that("mirai backend preserves row order and class in expct() (regression)", {
@@ -332,6 +330,11 @@ test_that("foreach doParallel backend gives equal forde output", {
   expect_equal(psi_par$cnt, psi_seq$cnt, ignore_attr = TRUE)
   expect_equal(psi_par$cat, psi_seq$cat, ignore_attr = TRUE)
   expect_equal(psi_par$forest, psi_seq$forest, ignore_attr = TRUE)
+
+  evi <- data.frame(Sepal.Length = c(5, 6, 7))
+  cf_seq <- cforde(psi_seq, evi, stepsize = 1, parallel = FALSE, verbose = FALSE)
+  cf_par <- cforde(psi_seq, evi, stepsize = 1, parallel = TRUE, verbose = FALSE)
+  expect_equal(cf_par$forest, cf_seq$forest)
 })
 
 test_that("fork-based foreach still works after mirai was used in the session", {

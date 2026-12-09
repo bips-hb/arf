@@ -21,7 +21,7 @@ arf_expct_step <- function(
   # To avoid data.table check issues
   variable <- tree <- f_idx <- cvg <- wt <- V1 <- value <- val <- family <-
     mu <- sigma <- obs <- prob <- f_idx_uncond <- c_idx <- idx <- NA_share <-
-      . <- I <- narrowed <- i.min <- i.max <- min <- max <- NULL
+      . <- I <- narrowed <- i.min <- i.max <- min <- max <- x <- wx <- point <- lo <- hi <- all_point <- NULL
 
   # Prepare the event space
   # Evidence may be leaf weights (f_idx, wt) rather than conditions
@@ -55,9 +55,12 @@ arf_expct_step <- function(
       omega[, c_idx := 1]
     }
   } else {
-    omega <- cparams$forest[, .(c_idx, f_idx, f_idx_uncond, wt = cvg)]
+    # cforde() returns a fresh table: rename in place rather than copy it
+    omega <- setnames(cparams$forest, "cvg", "wt")
   }
-  omega <- omega[wt > 0, ]
+  if (!all(omega$wt > 0)) {
+    omega <- omega[wt > 0, ]
+  }
 
   # "or" evidence that nothing satisfies (nomatch = "na"): cforde leaves a
   # single NA leaf, and there is nothing to draw from
@@ -73,104 +76,133 @@ arf_expct_step <- function(
     # Continuous data
     if (!all(factor_cols)) {
       fam <- params$meta[class == 'numeric', unique(family)]
-      if (is.null(cparams) || nrow(cparams$cnt) == 0) {
-        psi_cond <- data.table()
-      } else {
-        psi_cond <- merge(
-          omega_,
-          cparams$cnt[variable %in% query, -c("cvg_factor", "f_idx_uncond")],
+      # Conditions without a matching leaf (NA) get their rows further down
+      om <- omega_[!is.na(f_idx_uncond)]
+      c_ids <- sort(unique(om$c_idx))
+      # Conditioned leaves of queried variables: point evidence gives the value
+      # itself, interval evidence the model's mean over the narrowed range, and
+      # sub-leaf areas of within-row or-conditions weigh in by their share
+      cond <- list()
+      cnt_cond <- if (!is.null(cparams)) arf_cond_leaf_params(params, cparams, om, "cnt", query)
+      if (!is.null(cnt_cond) && nrow(cnt_cond) > 0) {
+        cond <- merge(
+          om[, .(idx, c_idx, f_idx, f_idx_uncond, wt)],
+          cnt_cond,
           by = c('c_idx', 'f_idx'),
-          sort = FALSE,
           allow.cartesian = TRUE
         )[prob > 0, ]
-        # calculate absolute weights for sub-leaf areas (resulting from within-row or-conditions)
-        if (any(psi_cond[, prob != 1])) {
-          psi_cond[, wt := wt * prob]
-          psi_cond[, I := seq_len(.N), by = .(variable, idx)]
+        cond[, wt := fifelse(NA_share == 1, 0, wt * prob)]
+        if (fam == 'truncnorm') {
+          cond[params$cnt, on = .(f_idx_uncond = f_idx, variable), narrowed := min != i.min | max != i.max]
+          cond[, x := fifelse(is.na(val), mu, val)]
+          cond[is.na(val) & narrowed == TRUE, x := arf_etruncnorm(min, max, mu, sigma)]
         } else {
-          psi_cond[, I := 1]
+          # unif leaves carry no mu: their mean is the midpoint
+          cond[, x := fifelse(is.na(val), (min + max) / 2, val)]
         }
-        psi_cond[, prob := NULL]
-        # Interval evidence narrows a leaf's range, where the leaf mean mu no
-        # longer applies: use the model's mean over the narrowed range
-        if (fam == 'truncnorm' && nrow(psi_cond) > 0) {
-          psi_cond[params$cnt, on = .(f_idx_uncond = f_idx, variable), narrowed := min != i.min | max != i.max]
-          psi_cond[is.na(val) & narrowed == TRUE, mu := arf_etruncnorm(min, max, mu, sigma)]
-          psi_cond[, narrowed := NULL]
+        cond <- split(
+          cond[, .(variable, idx, c_idx, wt, x, point = as.integer(!is.na(val)))],
+          by = "variable",
+          keep.by = FALSE
+        )
+      }
+      cnt_vars <- intersect(params$meta[family != 'multinom', variable], query)
+      synth_cnt <- data.table(c_idx = c_ids)
+      leaf <- match(om$f_idx_uncond, params$forest$f_idx)
+      grp <- match(om$c_idx, c_ids)
+      for (v in cnt_vars) {
+        lp <- arf_leaf_params(params, v)
+        x <- if (fam == 'unif') ((lp$min + lp$max) / 2)[leaf] else lp$mu[leaf]
+        w <- om$wt
+        w[(lp$NA_share == 1)[leaf]] <- 0
+        cv <- cond[[v]]
+        if (!is.null(cv)) {
+          w[om$idx %in% cv$idx] <- 0
         }
+        sums <- arf_rowsum(cbind(w * x, w), grp, length(c_ids))
+        if (!is.null(cv)) {
+          sums <- sums + arf_rowsum(cbind(cv$wt * cv$x, cv$wt), match(cv$c_idx, c_ids), length(c_ids))
+        }
+        val <- sums[, 1] / sums[, 2]
+        # A single point value is returned as is, whatever the weights
+        if (!is.null(cv) && any(cv$point == 1L)) {
+          pts <- cv[, .(lo = min(x), hi = max(x), all_point = min(point)), by = c_idx][all_point == 1L & lo == hi]
+          val[match(pts$c_idx, c_ids)] <- pts$lo
+        }
+        set(synth_cnt, j = v, value = val)
       }
-      psi <- unique(
-        rbind(
-          psi_cond,
-          merge(
-            omega_,
-            params$cnt[variable %in% query, ],
-            by.x = 'f_idx_uncond',
-            by.y = 'f_idx',
-            sort = FALSE,
-            allow.cartesian = TRUE
-          )[, `:=`(val = NA_real_, I = 1)]
-        ),
-        by = c("c_idx", "f_idx", "variable", "I")
-      )[, I := NULL]
-      psi[NA_share == 1, wt := 0]
-      if (fam == 'unif') {
-        # unif leaves carry no mu: their mean is the midpoint
-        psi[, mu := (min + max) / 2]
-      }
-      cnt <- psi[is.na(val), val := sum(wt * mu) / sum(wt), by = .(c_idx, variable)]
-      cnt <- unique(cnt[, .(c_idx, variable, val)])
-      synth_cnt <- dcast(cnt, c_idx ~ variable, value.var = 'val')[, c_idx := NULL]
+      synth_cnt[, c_idx := NULL]
     }
 
     # Categorical data
     if (any(factor_cols)) {
-      if (is.null(cparams) || nrow(cparams$cat) == 0) {
-        psi <- merge(
-          omega_,
-          params$cat[variable %in% query, ],
-          by.x = 'f_idx_uncond',
-          by.y = 'f_idx',
-          sort = FALSE,
-          allow.cartesian = TRUE
-        )
-      } else {
-        psi_cond <- merge(
-          omega_,
-          cparams$cat[variable %in% query, -c("cvg_factor", "f_idx_uncond")],
-          by = c('c_idx', 'f_idx'),
-          sort = FALSE,
-          allow.cartesian = TRUE
-        )
-        psi_uncond <- merge(
-          omega_,
-          params$cat[variable %in% query, ],
-          by.x = 'f_idx_uncond',
-          by.y = 'f_idx',
-          sort = FALSE,
-          allow.cartesian = TRUE
-        )
-        psi_uncond_relevant <- psi_uncond[!psi_cond, on = .(idx, variable)]
-        psi <- rbind(psi_cond, psi_uncond_relevant)
+      # Most likely level per condition: leaf weights times level probabilities,
+      # summed per condition, with leaves' levels narrowed where evidence is on
+      # a queried variable. Levels no leaf of the condition has stay out (NA).
+      om <- omega_[!is.na(f_idx_uncond)]
+      c_ids <- sort(unique(om$c_idx))
+      cond <- list()
+      cat_cond <- if (!is.null(cparams)) arf_cond_leaf_params(params, cparams, om, "cat", query)
+      if (!is.null(cat_cond) && nrow(cat_cond) > 0) {
+        cond <- merge(om[, .(idx, c_idx, f_idx, wt)], cat_cond, by = c('c_idx', 'f_idx'), allow.cartesian = TRUE)
+        cond[, wt := fifelse(NA_share == 1, 0, wt * prob)]
+        cond <- split(cond[, .(variable, idx, c_idx, val, wt)], by = "variable", keep.by = FALSE)
       }
-      psi[NA_share == 1, wt := 0]
-      cat <- psi[, sum(wt * prob), by = .(c_idx, variable, val)]
-      cat <- setDT(cat)[, .SD[which.max.random(V1)], by = .(c_idx, variable)]
-      synth_cat <- dcast(cat, c_idx ~ variable, value.var = 'val')[, c_idx := NULL]
+      cat_vars <- intersect(params$meta[family == 'multinom', variable], query)
+      synth_cat <- data.table(c_idx = c_ids)
+      for (v in cat_vars) {
+        cat_v <- params$cat[variable == v]
+        lvls <- sort(unique(cat_v$val))
+        leaf_pos <- match(cat_v$f_idx, params$forest$f_idx)
+        lvl_pos <- match(cat_v$val, lvls)
+        n_leaves <- nrow(params$forest)
+        prob <- present <- matrix(0, n_leaves, length(lvls))
+        prob[cbind(leaf_pos, lvl_pos)] <- cat_v$prob
+        present[cbind(leaf_pos, lvl_pos)] <- 1
+        na_all <- logical(n_leaves)
+        na_all[leaf_pos] <- cat_v$NA_share == 1
+        leaf <- match(om$f_idx_uncond, params$forest$f_idx)
+        w <- om$wt
+        w[na_all[leaf]] <- 0
+        grp <- match(om$c_idx, c_ids)
+        cv <- cond[[v]]
+        if (!is.null(cv)) {
+          drop <- om$idx %in% cv$idx
+          w[drop] <- 0
+          leaf[drop] <- NA
+        }
+        score <- arf_rowsum(w * prob[leaf, , drop = FALSE], grp, length(c_ids))
+        seen <- arf_rowsum(present[leaf, , drop = FALSE], grp, length(c_ids))
+        if (!is.null(cv)) {
+          cg <- match(cv$c_idx, c_ids)
+          cl <- match(cv$val, lvls)
+          ind <- matrix(0, nrow(cv), length(lvls))
+          ind[cbind(seq_len(nrow(cv)), cl)] <- 1
+          score <- score + arf_rowsum(cv$wt * ind, cg, length(c_ids))
+          seen <- seen + arf_rowsum(ind, cg, length(c_ids))
+        }
+        score[seen == 0] <- NA
+        pick <- vapply(
+          seq_len(nrow(score)),
+          function(r) {
+            k <- which.max.random(score[r, ])
+            if (length(k) == 1 && !is.na(k)) lvls[k] else NA_character_
+          },
+          character(1)
+        )
+        set(synth_cat, j = v, value = pick)
+      }
+      synth_cat[, c_idx := NULL]
     }
     cbind(synth_cnt, synth_cat)
   }
 
-  # The merges in synth_block materialize (#matched leaves x #query variables)
-  # rows PER CONDITION -- all at once for the step, three times over via
-  # merge/rbind/unique, on every backend alike; at large forest x condition
-  # counts this reaches tens of GB. Conditions are independent here
-  # (every aggregation groups by c_idx, omega arrives sorted by c_idx, and the
-  # per-group RNG order of which.max.random is ascending c_idx either way), so
-  # when the estimated join size exceeds block_cap rows, process conditions in
-  # blocks that keep each materialization bounded. A single condition cannot be
-  # split; its leaves x variables product is the floor of this algorithm.
-  # Lower via options(arf.block_rows) for tight-memory runs; see ?arf-options.
+  # synth_block holds a few vectors per (matched leaf, query variable) of all
+  # conditions it gets, which reaches GBs at large forest x condition counts.
+  # Conditions are independent (every aggregation is per c_idx and omega is
+  # sorted by c_idx), so beyond block_cap such rows, process conditions in
+  # blocks. A single condition cannot be split. Lower via
+  # options(arf.block_rows) for tight-memory runs; see ?arf-options.
   block_cap <- max(1, as.numeric(getOption("arf.block_rows", 5e6)))
   n_vars <- max(1L, length(query))
   # as.double: nrow * n_vars overflows integer arithmetic exactly in the
@@ -230,4 +262,15 @@ arf_expct_step <- function(
     rownames(x_synth) <- NULL
   }
   x_synth
+}
+
+# Column sums of x within groups 1..n_groups (rows NA where x is NA count as 0),
+# one row per group even when a group has no rows
+arf_rowsum <- function(x, group, n_groups) {
+  out <- matrix(0, n_groups, ncol(x))
+  if (nrow(x) > 0) {
+    r <- rowsum(x, group, na.rm = TRUE)
+    out[as.integer(rownames(r)), ] <- r
+  }
+  out
 }
