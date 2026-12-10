@@ -112,3 +112,12 @@ test_that("unif leaves give midpoint expectations, not zero", {
   e <- expct(psi_u, parallel = FALSE)
   expect_equal(unlist(e[, 1:4]), colMeans(iris[, 1:4]), tolerance = 0.05)
 })
+
+test_that("evidence on every variable estimates all of them by default", {
+  evi <- data.frame(Sepal.Length = 5.1, Sepal.Width = 3.5, Petal.Length = ">1", Petal.Width = 0.2, Species = "setosa")
+  res <- expct(psi, evidence = evi, parallel = FALSE)
+  expect_named(res, colnames(iris))
+  expect_equal(res[c("Sepal.Length", "Sepal.Width", "Petal.Width")], evi[c(1, 2, 4)], ignore_attr = TRUE)
+  expect_gt(res$Petal.Length, 1)
+  expect_equal(as.character(res$Species), "setosa")
+})
