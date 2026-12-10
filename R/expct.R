@@ -6,7 +6,8 @@
 #' @param params Circuit parameters learned via \code{\link{forde}}.
 #' @param query Optional character vector of variable names. Estimates will be
 #'   computed for each. If \code{NULL}, all variables other than those in
-#'   \code{evidence} will be estimated. If \code{evidence} contains \code{NA}s,
+#'   \code{evidence} will be estimated, or all variables if \code{evidence}
+#'   covers every one. If \code{evidence} contains \code{NA}s,
 #'   those values will be imputed and a full dataset is returned.
 #' @param evidence Optional set of conditioning events. This can take one of
 #'   three forms: (1) a partial sample, i.e. a single row of data with
@@ -165,10 +166,9 @@ expct <- function(
 
   # Check query
   if (is.null(query)) {
-    if (anyNA(evidence)) {
+    query <- setdiff(params$meta$variable, colnames(evidence))
+    if (anyNA(evidence) || length(query) == 0) {
       query <- params$meta$variable
-    } else {
-      query <- setdiff(params$meta$variable, colnames(evidence))
     }
   } else if (!all(query %in% params$meta$variable)) {
     err <- setdiff(query, params$meta$variable)
