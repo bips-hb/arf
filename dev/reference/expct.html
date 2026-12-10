@@ -72,7 +72,8 @@ on some event(s).</p>
 <dt id="arg-query">query<a class="anchor" aria-label="anchor" href="#arg-query"></a></dt>
 <dd><p>Optional character vector of variable names. Estimates will be
 computed for each. If <code>NULL</code>, all variables other than those in
-<code>evidence</code> will be estimated. If <code>evidence</code> contains <code>NA</code>s,
+<code>evidence</code> will be estimated, or all variables if <code>evidence</code>
+covers every one. If <code>evidence</code> contains <code>NA</code>s,
 those values will be imputed and a full dataset is returned.</p></dd>
 
 

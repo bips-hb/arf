@@ -30,8 +30,9 @@ expct(
 
   Optional character vector of variable names. Estimates will be
   computed for each. If `NULL`, all variables other than those in
-  `evidence` will be estimated. If `evidence` contains `NA`s, those
-  values will be imputed and a full dataset is returned.
+  `evidence` will be estimated, or all variables if `evidence` covers
+  every one. If `evidence` contains `NA`s, those values will be imputed
+  and a full dataset is returned.
 
 - evidence:
 

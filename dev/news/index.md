@@ -41,6 +41,10 @@
   clusters, `doFuture` multisession) with “object not found” errors:
   parallel worker bodies now take all inputs as explicit arguments
   ([\#62](https://github.com/bips-hb/arf/issues/62))
+- Fix [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md)
+  failing with “dt passed to setcolorder has no names” when `evidence`
+  covers every variable and `query` is left at its default: it now
+  estimates all variables
 - Fix [`darf()`](https://bips-hb.github.io/arf/dev/reference/darf.md),
   [`rarf()`](https://bips-hb.github.io/arf/dev/reference/rarf.md) and
   [`earf()`](https://bips-hb.github.io/arf/dev/reference/earf.md)
