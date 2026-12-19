@@ -50,6 +50,17 @@
   clusters, `doFuture` multisession) with “object not found” errors:
   parallel worker bodies now take all inputs as explicit arguments
   ([\#62](https://github.com/bips-hb/arf/issues/62))
+- Fix [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md)
+  and [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md)
+  returning wrong values for evidence rows that match no leaf: if any
+  such row had several values for a variable (`"a|b"`, `"!a"`), all of
+  them were filled with counts instead of their evidence. Variables with
+  several values are now `NA` there (or sampled with
+  `nomatch = "force"`). Numeric columns also no longer turn into
+  character, or lose their decimals for integer variables, when the
+  evidence mixes types
+- Fix within-row “or” evidence (`"a|b"`, `"<5|>7"`) not being split when
+  the same evidence column contains an `NA`
 - Fix [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md)
   failing with “dt passed to setcolorder has no names” when `evidence`
   covers every variable and `query` is left at its default: it now
