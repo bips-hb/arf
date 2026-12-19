@@ -55,3 +55,36 @@ test_that("nomatch = 'force' works with data.table input", {
   expect_false(anyNA(e))
   expect_named(e, "x2")
 })
+
+test_that("rows without a matching leaf keep evidence values and column types", {
+  set.seed(1)
+  x <- iris
+  x$int <- sample(1:9, nrow(x), replace = TRUE)
+  arf <- adversarial_rf(x, num_trees = 5, verbose = FALSE, parallel = FALSE)
+  psi <- forde(arf, x, finite_bounds = "local", parallel = FALSE)
+  # Mixed evidence types, and several values for one variable in rows 2 and 3
+  evi <- data.frame(Sepal.Length = c("5", "100|200", "100"), Species = c("setosa", "virginica", "!setosa"))
+  cols <- names(x)
+
+  for (nomatch in c("na", "force")) {
+    res <- suppressWarnings(list(
+      expct(psi, query = cols, evidence = evi, nomatch = nomatch, parallel = FALSE),
+      forge(psi, n_synth = 1, evidence = evi, nomatch = nomatch, round = FALSE, parallel = FALSE)
+    ))
+    for (r in res) {
+      expect_true(all(vapply(r[setdiff(cols, "Species")], is.numeric, logical(1))))
+      expect_equal(r$Sepal.Length[c(1, 3)], c(5, 100))
+      expect_equal(as.character(r$Species[1:2]), c("setosa", "virginica"))
+      if (nomatch == "na") {
+        expect_true(is.na(r$Sepal.Length[2]) && is.na(r$Species[3]))
+        expect_true(all(is.na(r[2:3, c("Petal.Length", "int")])))
+      } else {
+        expect_false(anyNA(r))
+        expect_true(all(r$Petal.Length >= 1))
+      }
+    }
+  }
+  # Integer expectations are not truncated by a trip through character
+  e <- suppressWarnings(expct(psi, query = "int", evidence = evi, nomatch = "na", parallel = FALSE))
+  expect_equal(e$int[1], expct(psi, query = "int", evidence = evi[1, ], parallel = FALSE)$int)
+})

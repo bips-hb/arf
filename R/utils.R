@@ -491,7 +491,7 @@ prep_cond <- function(evidence, params, row_mode) {
   }
 
   cols_check_range <- cond[, sapply(.SD, function(x) sum((str_sub(x, , 1) == "(") | is.na(x))), .SDcols = cnt_cols]
-  cols_check_or <- cond[, sapply(.SD, function(x) sum(str_detect(x, "\\|")))]
+  cols_check_or <- cond[, sapply(.SD, function(x) any(str_detect(x, "\\|"), na.rm = TRUE))]
 
   if (row_mode == "or") {
     if (any(cols_check_range > 0 & cols_check_range < nrow(cond))) {
@@ -508,7 +508,7 @@ prep_cond <- function(evidence, params, row_mode) {
   )
 
   # handle logical or within rows
-  if (any(cols_check_or > 0, na.rm = TRUE)) {
+  if (any(cols_check_or)) {
     condition_long <- condition_long[, .(val = unlist(str_split(val, "\\|"))), by = .(c_idx, variable)]
   }
 
@@ -558,7 +558,7 @@ fill_na_rows <- function(rows_na, sampled) {
   for (col in names(sampled)) {
     v <- rows_na[[col]]
     s <- rep_len(sampled[[col]], nrow(rows_na))
-    if (!identical(class(v), class(s))) {
+    if (!identical(class(v), class(s)) && !(is.numeric(v) && is.numeric(s))) {
       v <- as.character(v)
       s <- as.character(s)
     }
@@ -566,4 +566,25 @@ fill_na_rows <- function(rows_na, sampled) {
     set(rows_na, j = col, value = v)
   }
   rows_na
+}
+
+# One row per unmatched condition, holding its point evidence and NA elsewhere.
+# A variable with several values ("a|b", "!a") has no single one to report and
+# stays NA, as intervals do.
+arf_nomatch_rows <- function(params, evidence_prepped, c_idx_na) {
+  . <- c_idx <- variable <- val <- family <- NULL
+  ev <- evidence_prepped[
+    c_idx %in% c_idx_na,
+    .(val = val[if (.N == 1L) 1L else NA_integer_]),
+    by = .(c_idx, variable = as.character(variable))
+  ]
+  rows <- dcast(
+    rbind(data.table(c_idx = 0, variable = params$meta$variable), ev, fill = TRUE),
+    c_idx ~ variable,
+    value.var = "val"
+  )[c_idx != 0, ]
+  # val is character as soon as the evidence mixes types
+  cnt_cols <- params$meta[family != "multinom", variable]
+  rows[, (cnt_cols) := lapply(.SD, as.numeric), .SDcols = cnt_cols]
+  rows[]
 }
