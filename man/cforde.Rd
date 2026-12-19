@@ -34,9 +34,10 @@ backend (\code{doParallel}, \code{doFuture}) or active \code{mirai}
 daemons. See \code{\link{arf-options}}.}
 }
 \value{
-List with conditions (\code{evidence_input}), prepared conditions (\code{evidence_prepped})
-and leaves that match the conditions in evidence with continuous data (\code{cnt})
-and categorical data (\code{cat}) as well as leaf info (\code{forest}).
+List with conditions (\code{evidence_input}), prepared conditions
+(\code{evidence_prepped}) and the leaves matching each condition with their
+weights (\code{forest}). Conditional leaf parameters for selected leaves come
+from \code{arf_cond_leaf_params()}.
 }
 \description{
 Compute conditional circuit parameters

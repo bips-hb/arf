@@ -56,9 +56,12 @@ arf_forge_step <- function(
       omega[, c_idx := 1]
     }
   } else {
-    omega <- cparams$forest[, .(c_idx, f_idx, f_idx_uncond, wt = cvg)]
+    # cforde() returns a fresh table: rename in place rather than copy it
+    omega <- setnames(cparams$forest, "cvg", "wt")
   }
-  omega <- omega[wt > 0, ]
+  if (!all(omega$wt > 0)) {
+    omega <- omega[wt > 0, ]
+  }
 
   # "or" evidence that nothing satisfies (nomatch = "na"): cforde leaves a
   # single NA leaf, and there is nothing to draw from
@@ -98,7 +101,7 @@ arf_forge_step <- function(
     if (!is.null(cparams)) {
       cond <- merge(
         omega[, .(idx, c_idx, f_idx)],
-        cparams$cnt[, -c("cvg_factor", "f_idx_uncond")],
+        arf_cond_leaf_params(params, cparams, omega, "cnt"),
         by = c('c_idx', 'f_idx'),
         sort = FALSE,
         allow.cartesian = TRUE
@@ -116,13 +119,14 @@ arf_forge_step <- function(
     }
     cnt_vars <- params$meta[family != 'multinom', variable]
     synth_cnt <- stats::setNames(vector("list", length(cnt_vars)), cnt_vars)
+    leaf <- match(leaf_drawn, params$forest$f_idx)
     for (v in cnt_vars) {
-      rows <- params$cnt[.(leaf_drawn, v), on = c("f_idx", "variable"), which = TRUE]
-      a <- params$cnt$min[rows]
-      b <- params$cnt$max[rows]
-      m <- params$cnt$mu[rows]
-      s <- params$cnt$sigma[rows]
-      na_share <- params$cnt$NA_share[rows]
+      lp <- arf_leaf_params(params, v)
+      a <- lp$min[leaf]
+      b <- lp$max[leaf]
+      m <- lp$mu[leaf]
+      s <- lp$sigma[leaf]
+      na_share <- lp$NA_share[leaf]
       val <- rep(NA_real_, n_drawn)
       cv <- cond[[v]]
       if (!is.null(cv)) {
@@ -159,7 +163,7 @@ arf_forge_step <- function(
     if (!is.null(cparams)) {
       cond <- merge(
         omega[, .(idx, c_idx, f_idx)],
-        cparams$cat[, -c("cvg_factor", "f_idx_uncond")],
+        arf_cond_leaf_params(params, cparams, omega, "cat"),
         by = c('c_idx', 'f_idx'),
         sort = FALSE,
         allow.cartesian = TRUE

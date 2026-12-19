@@ -94,3 +94,64 @@ SEXP C_arf_log_dtruncnorm(SEXP x, SEXP a, SEXP b, SEXP mu, SEXP sigma, SEXP logn
   UNPROTECT(1);
   return out;
 }
+
+/* log(exp(a) + exp(b)), exact when either is -Inf */
+static double logaddexp(double a, double b) {
+  double m = fmax(a, b);
+  return m == R_NegInf ? R_NegInf : m + log1p(exp(-fabs(a - b)));
+}
+
+/* One conditioned continuous variable of cforde(): adds to each leaf's log
+ * weight the log likelihood of the evidence under the leaf, the sum over the
+ * or-combined values and intervals (cmin, cmax, val; val NA for an interval)
+ * that fall in the leaf's support (lmin, lmax]. Leaves none falls in, or
+ * already excluded (NA), become NA. lognorm and logsigma are per leaf
+ * (truncnorm) and unused for uniform leaves. */
+SEXP C_arf_cforde_cnt(SEXP logw, SEXP lmin, SEXP lmax, SEXP mu, SEXP sigma, SEXP lognorm, SEXP logsigma,
+                      SEXP cmin, SEXP cmax, SEXP val, SEXP truncnorm) {
+  R_xlen_t n = XLENGTH(logw), k = XLENGTH(val);
+  int tn = asLogical(truncnorm);
+  SEXP out = PROTECT(allocVector(REALSXP, n));
+  const double *lw = REAL(logw), *pa = REAL(lmin), *pb = REAL(lmax);
+  const double *pm = tn ? REAL(mu) : NULL, *ps = tn ? REAL(sigma) : NULL, *pz = tn ? REAL(lognorm) : NULL,
+               *pls = tn ? REAL(logsigma) : NULL;
+  const double *plo = REAL(cmin), *phi = REAL(cmax), *pv = REAL(val);
+  double *po = REAL(out);
+  for (R_xlen_t i = 0; i < n; i++) {
+    if (ISNAN(lw[i])) {
+      po[i] = NA_REAL;
+      continue;
+    }
+    double a = pa[i], b = pb[i], acc = R_NegInf;
+    int hit = 0;
+    for (R_xlen_t j = 0; j < k; j++) {
+      double w;
+      if (!ISNAN(pv[j])) {
+        double x = pv[j];
+        if (!(a < x && x <= b)) continue;
+        if (tn) {
+          /* dnorm(x, mu, sigma, log = TRUE) as Rmath computes it, with
+           * log(sigma) once per leaf rather than per evaluation */
+          double z = fabs((x - pm[i]) / ps[i]);
+          w = (z >= 2 * sqrt(DBL_MAX) ? R_NegInf : -(M_LN_SQRT_2PI + 0.5 * z * z + pls[i])) - pz[i];
+        } else {
+          w = dunif(x, a, b, 1);
+        }
+      } else {
+        double lo = plo[j], hi = phi[j];
+        if (!(a < hi && b >= lo)) continue;
+        double nmin = fmax(a, lo), nmax = fmin(b, hi);
+        if (nmin != a || nmax != b) {
+          w = tn ? log_const(nmin, nmax, pm[i], ps[i]) - pz[i] : log(punif(nmax, a, b, 1, 0) - punif(nmin, a, b, 1, 0));
+        } else {
+          w = 0;
+        }
+      }
+      hit = 1;
+      acc = logaddexp(acc, w);
+    }
+    po[i] = hit ? lw[i] + acc : NA_REAL;
+  }
+  UNPROTECT(1);
+  return out;
+}
