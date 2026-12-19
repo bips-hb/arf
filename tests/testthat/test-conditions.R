@@ -221,3 +221,17 @@ test_that("evidence_row_mode = 'or' with zero-likelihood evidence and nomatch = 
   expect_equal(nrow(e), 1)
   expect_true(all(is.na(e)))
 })
+
+test_that("within-row or is split when the column also has NAs", {
+  set.seed(1)
+  arf <- adversarial_rf(iris, num_trees = 5, verbose = FALSE, parallel = FALSE)
+  psi <- forde(arf, iris, parallel = FALSE)
+
+  evi <- data.frame(Sepal.Length = c(5.8, 6), Species = c("setosa|virginica", NA))
+  expect_no_warning(x <- forge(psi, n_synth = 50, evidence = evi, parallel = FALSE))
+  expect_true(all(x$Species[1:50] %in% c("setosa", "virginica")))
+
+  evi <- data.frame(Sepal.Length = c("<5|>7", NA), Species = c(NA, "setosa"))
+  expect_no_warning(x <- forge(psi, n_synth = 50, evidence = evi, parallel = FALSE))
+  expect_true(all(x$Sepal.Length[1:50] <= 5 | x$Sepal.Length[1:50] >= 7))
+})

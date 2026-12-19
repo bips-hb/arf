@@ -235,15 +235,7 @@ arf_expct_step <- function(
     setDT(x_synth)
     indices_na <- cparams$forest[is.na(f_idx), c_idx]
     indices_sampled <- cparams$forest[!is.na(f_idx), unique(c_idx)]
-    rows_na <- dcast(
-      rbind(
-        data.table(c_idx = 0, variable = params$meta[, variable]),
-        cparams$evidence_prepped[c_idx %in% indices_na, ],
-        fill = TRUE
-      ),
-      c_idx ~ variable,
-      value.var = "val"
-    )[c_idx != 0, ]
+    rows_na <- arf_nomatch_rows(params, cparams$evidence_prepped, indices_na)
     if (nomatch == "force") {
       # nested recovery runs serial (a worker must not spawn its own backend)
       rows_na_sampled <- expct(params, parallel = FALSE)
