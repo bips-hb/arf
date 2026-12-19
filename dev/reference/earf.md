@@ -45,8 +45,8 @@ Intelligence and Statistics*, pp. 5357-5375.
 ``` r
 # What is the expected values of each feature?
 earf(iris)
-#>   Sepal.Length Sepal.Width Petal.Length Petal.Width Species
-#> 1     5.843333    3.057333        3.758    1.199333  setosa
+#>   Sepal.Length Sepal.Width Petal.Length Petal.Width    Species
+#> 1     5.843333    3.057333        3.758    1.199333 versicolor
 
 #' # What is the expected values of Sepal.Length?
 earf(iris, query = "Sepal.Length")

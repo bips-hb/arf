@@ -28,6 +28,15 @@
   variables. With categorical features it runs about 4x faster, and
   memory drops about 3x in our benchmarks. Draws for a given seed differ
   from earlier versions.
+- Speed up conditional
+  [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md) and
+  [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md) and
+  reduce their memory use: conditioning now computes only leaf weights,
+  from the log likelihood of the evidence per leaf, and the narrowed
+  leaf parameters only for the leaves a caller uses. On a 50-tree forest
+  with 100 evidence rows, both run 3 to 4x faster than before. With 500
+  evidence rows they run 5 to 6x faster, and peak memory drops from 8.5
+  GB to 2 GB.
 - Reduce memory and dispatch overhead in
   [`forde()`](https://bips-hb.github.io/arf/dev/reference/forde.md)
   (fused per-tree parameter pass, per-tree coverage) and

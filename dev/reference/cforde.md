@@ -55,6 +55,6 @@ cforde(
 ## Value
 
 List with conditions (`evidence_input`), prepared conditions
-(`evidence_prepped`) and leaves that match the conditions in evidence
-with continuous data (`cnt`) and categorical data (`cat`) as well as
-leaf info (`forest`).
+(`evidence_prepped`) and the leaves matching each condition with their
+weights (`forest`). Conditional leaf parameters for selected leaves come
+from `arf_cond_leaf_params()`.
