@@ -37,6 +37,11 @@
   with 100 evidence rows, both run 3 to 4x faster than before. With 500
   evidence rows they run 5 to 6x faster, and peak memory drops from 8.5
   GB to 2 GB.
+- Speed up [`lik()`](https://bips-hb.github.io/arf/dev/reference/lik.md)
+  for partial queries, or without `arf`, and stop its memory use from
+  growing with leaves times query rows. Each row is now checked against
+  all leaves in C instead of joining every leaf, row and variable in one
+  table
 - Reduce memory and dispatch overhead in
   [`forde()`](https://bips-hb.github.io/arf/dev/reference/forde.md)
   (fused per-tree parameter pass, per-tree coverage) and
@@ -126,6 +131,10 @@
   - Fix [`lik()`](https://bips-hb.github.io/arf/dev/reference/lik.md)
     erroring on purely categorical queries with duplicate rows and no
     `arf` (“column name ‘obs’ is not found”)
+- Fix [`lik()`](https://bips-hb.github.io/arf/dev/reference/lik.md) for
+  purely categorical queries with several evidence rows: leaves matching
+  more than one of them counted their level probabilities repeatedly, so
+  values were wrong
 - Fix [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md)
   and [`expct()`](https://bips-hb.github.io/arf/dev/reference/expct.md)
   dropping all-NA evidence rows that come last

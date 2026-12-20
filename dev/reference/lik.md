@@ -45,7 +45,7 @@ lik(
   [`adversarial_rf`](https://bips-hb.github.io/arf/dev/reference/adversarial_rf.md)
   or other object of class `ranger`. This is not required but speeds up
   computation considerably for total evidence queries. (Ignored for
-  partial evidence queries.)
+  partial evidence queries, which check every leaf for each sample.)
 
 - oob:
 

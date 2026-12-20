@@ -81,7 +81,8 @@ inequalities; or (3) a posterior distribution over leaves. See Details.</p></dd>
 <dt id="arg-arf">arf<a class="anchor" aria-label="anchor" href="#arg-arf"></a></dt>
 <dd><p>Pre-trained <code><a href="adversarial_rf.html">adversarial_rf</a></code> or other object of class
 <code>ranger</code>. This is not required but speeds up computation considerably
-for total evidence queries. (Ignored for partial evidence queries.)</p></dd>
+for total evidence queries. (Ignored for partial evidence queries, which
+check every leaf for each sample.)</p></dd>
 
 
 <dt id="arg-oob">oob<a class="anchor" aria-label="anchor" href="#arg-oob"></a></dt>
