@@ -69,6 +69,14 @@ arf_expct_step <- function(
   }
   omega[, idx := .I]
 
+  # Looked up once per variable: a join on all leaves, too slow to repeat per block
+  cnt_vars <- intersect(params$meta[family != 'multinom', variable], query)
+  leaf_means <- lapply(stats::setNames(nm = cnt_vars), function(v) {
+    lp <- arf_leaf_params(params, v)
+    # unif leaves carry no mu: their mean is the midpoint
+    list(x = if (is.null(lp$mu)) (lp$min + lp$max) / 2 else lp$mu, all_na = lp$NA_share == 1)
+  })
+
   # Synthesize expectations for one block of conditions (subset of omega
   # rows; cparams/params merges below self-restrict via the c_idx join keys).
   synth_block <- function(omega_) {
@@ -106,15 +114,13 @@ arf_expct_step <- function(
           keep.by = FALSE
         )
       }
-      cnt_vars <- intersect(params$meta[family != 'multinom', variable], query)
       synth_cnt <- data.table(c_idx = c_ids)
       leaf <- match(om$f_idx_uncond, params$forest$f_idx)
       grp <- match(om$c_idx, c_ids)
       for (v in cnt_vars) {
-        lp <- arf_leaf_params(params, v)
-        x <- if (fam == 'unif') ((lp$min + lp$max) / 2)[leaf] else lp$mu[leaf]
+        x <- leaf_means[[v]]$x[leaf]
         w <- om$wt
-        w[(lp$NA_share == 1)[leaf]] <- 0
+        w[leaf_means[[v]]$all_na[leaf]] <- 0
         cv <- cond[[v]]
         if (!is.null(cv)) {
           w[om$idx %in% cv$idx] <- 0
