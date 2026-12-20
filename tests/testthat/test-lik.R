@@ -132,3 +132,45 @@ test_that("many wide variables do not underflow", {
   expect_true(all(is.finite(res)))
   expect_equal(res, lik_ref(psi_wide, wide[1:3, ]))
 })
+
+test_that("partial queries with evidence match the total query's leaf weights", {
+  # Two evidence rows, so a leaf can be weighted once per condition
+  evi <- data.frame(X2 = c(">0", "<1"))
+  omega <- cforde(psi, evi, "or", parallel = FALSE)$forest[, .(f_idx = f_idx_uncond, wt = cvg)]
+  expect_gt(anyDuplicated(omega$f_idx), 0)
+
+  x <- dat[1:10, ]
+  with_arf <- lik(psi, x, evidence = evi, arf = arf, parallel = FALSE)
+  expect_equal(suppressWarnings(lik(psi, x, evidence = evi, parallel = FALSE)), with_arf)
+  # Evidence given as leaf weights
+  expect_equal(suppressWarnings(lik(psi, x, evidence = omega, parallel = FALSE)), with_arf)
+})
+
+test_that("uniform leaves give the same likelihoods with and without arf", {
+  psi_unif <- forde(arf, dat, family = "unif", finite_bounds = "global", parallel = FALSE)
+  x <- dat[1:10, ]
+  res <- suppressWarnings(lik(psi_unif, x, parallel = FALSE))
+  expect_true(all(is.finite(res)))
+  expect_equal(res, lik(psi_unif, x, arf = arf, parallel = FALSE))
+})
+
+test_that("missing values and unseen levels in a partial query have zero likelihood", {
+  q <- dat[1:4, c("X1", "g")]
+  q$X1[2] <- NA
+  q$g <- factor(c("a", "b", "c", "new"), levels = c(letters[1:5], "new"))
+  q$g[3] <- NA
+  res <- lik(psi, q, parallel = FALSE)
+  expect_equal(res[2:4], rep(-Inf, 3))
+  expect_equal(res[1], lik_ref(psi, data.frame(X1 = q$X1[1], g = factor("a", levels = letters[1:5]))))
+})
+
+test_that("leaves matching several evidence rows count their categorical density once", {
+  omega <- cforde(psi, data.frame(g = c("a", "b", "c")), "or", parallel = FALSE)$forest
+  expect_gt(anyDuplicated(omega$f_idx_uncond), 0)
+  prob <- merge(omega, psi$cat[variable == "h" & val == "u"], by.x = "f_idx_uncond", by.y = "f_idx")
+  q <- data.frame(h = factor("u", levels = c("u", "v")))
+  expect_equal(
+    lik(psi, q, evidence = data.frame(g = c("a", "b", "c")), parallel = FALSE),
+    prob[, log(sum(cvg * prob))]
+  )
+})

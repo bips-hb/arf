@@ -155,3 +155,80 @@ SEXP C_arf_cforde_cnt(SEXP logw, SEXP lmin, SEXP lmax, SEXP mu, SEXP sigma, SEXP
   UNPROTECT(1);
   return out;
 }
+
+/* Log-likelihood of each query row under the leaf mixture: log sum_l exp(logw_l
+ * + sum_v log p_lv(x_v)). cnt holds one list per continuous variable (min, max,
+ * mu, sigma, lognorm per leaf; only min and max for uniform leaves), xcnt the
+ * matching query columns. cat holds one list per categorical variable: the
+ * leaf's levels are entries start[l] to start[l + 1] - 1 of code and logprob,
+ * xcat the query's level codes (NA or unseen: no match). Leaves are narrowed
+ * variable by variable and densities evaluated for the remaining ones only, so
+ * a row costs little more than one pass over the leaves. */
+SEXP C_arf_lik_rows(SEXP logw, SEXP cnt, SEXP xcnt, SEXP cat, SEXP xcat, SEXP nrows, SEXP truncnorm) {
+  int n = LENGTH(logw), dc = LENGTH(cnt), dk = LENGTH(cat), nr = asInteger(nrows), tn = asLogical(truncnorm);
+  const double *lw = REAL(logw);
+  int *idx = (int *) R_alloc(n, sizeof(int));
+  double *acc = (double *) R_alloc(n, sizeof(double));
+  SEXP out = PROTECT(allocVector(REALSXP, nr));
+  double *po = REAL(out);
+  for (int i = 0; i < nr; i++) {
+    R_CheckUserInterrupt();
+    int m = n;
+    for (int l = 0; l < n; l++) idx[l] = l;
+    for (int v = 0; v < dc && m > 0; v++) {
+      SEXP lp = VECTOR_ELT(cnt, v);
+      const double *a = REAL(VECTOR_ELT(lp, 0)), *b = REAL(VECTOR_ELT(lp, 1));
+      double x = REAL(VECTOR_ELT(xcnt, v))[i];
+      int k = 0;
+      for (int j = 0; j < m; j++) {
+        int l = idx[j];
+        idx[k] = l;
+        /* Leaves cover (min, max]: ranger sends x <= threshold left */
+        k += (a[l] < x) & (x <= b[l]);
+      }
+      m = k;
+    }
+    for (int j = 0; j < m; j++) acc[j] = lw[idx[j]];
+    for (int v = 0; v < dk && m > 0; v++) {
+      SEXP lp = VECTOR_ELT(cat, v);
+      const int *start = INTEGER(VECTOR_ELT(lp, 0)), *code = INTEGER(VECTOR_ELT(lp, 1));
+      const double *logprob = REAL(VECTOR_ELT(lp, 2));
+      int x = INTEGER(VECTOR_ELT(xcat, v))[i], k = 0;
+      if (x == NA_INTEGER) {
+        m = 0;
+        break;
+      }
+      for (int j = 0; j < m; j++) {
+        int l = idx[j];
+        for (int e = start[l]; e < start[l + 1]; e++) {
+          if (code[e] == x) {
+            idx[k] = l;
+            acc[k++] = acc[j] + logprob[e];
+            break;
+          }
+        }
+      }
+      m = k;
+    }
+    for (int v = 0; v < dc; v++) {
+      SEXP lp = VECTOR_ELT(cnt, v);
+      double x = REAL(VECTOR_ELT(xcnt, v))[i];
+      if (tn) {
+        const double *mu = REAL(VECTOR_ELT(lp, 2)), *sigma = REAL(VECTOR_ELT(lp, 3)), *z = REAL(VECTOR_ELT(lp, 4));
+        for (int j = 0; j < m; j++) acc[j] += dnorm(x, mu[idx[j]], sigma[idx[j]], 1) - z[idx[j]];
+      } else {
+        const double *a = REAL(VECTOR_ELT(lp, 0)), *b = REAL(VECTOR_ELT(lp, 1));
+        for (int j = 0; j < m; j++) acc[j] += dunif(x, a[idx[j]], b[idx[j]], 1);
+      }
+    }
+    double top = R_NegInf, sum = 0;
+    for (int j = 0; j < m; j++) if (acc[j] > top) top = acc[j];
+    if (top > R_NegInf) {
+      for (int j = 0; j < m; j++) sum += exp(acc[j] - top);
+      top += log(sum);
+    }
+    po[i] = top;
+  }
+  UNPROTECT(1);
+  return out;
+}

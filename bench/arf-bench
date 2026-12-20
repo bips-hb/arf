@@ -37,7 +37,7 @@ switch(
   #|   local tier waits and reports. On slurm it submits and exits; collate
   #|   afterwards with `arf-bench collect`.
   run = {
-    #| description: "Restrict to these ops, comma separated. One or more of adversarial_rf, forde, lik, forge, expct."
+    #| description: "Restrict to these ops, comma separated. One or more of adversarial_rf, forde, lik, lik_partial, forge, expct."
     #| short: o
     ops <- NA_character_
 

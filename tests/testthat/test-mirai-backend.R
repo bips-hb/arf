@@ -73,6 +73,10 @@ test_that("mirai backend gives identical lik() (deterministic)", {
   ll_mirai <- lik(psi, iris, arf = arf, batch = 30, parallel = TRUE)
 
   expect_equal(ll_mirai, ll_foreach) # lik is deterministic
+
+  # Partial queries go through their own worker
+  partial <- iris[, -1]
+  expect_equal(lik(psi, partial, batch = 30, parallel = TRUE), lik(psi, partial, parallel = FALSE))
 })
 
 test_that("mirai backend gives structurally consistent expct()", {

@@ -67,6 +67,7 @@ Ops: `adversarial_rf`, `forde`, `lik`, `forge`, `expct`.
 | full | 1e4, 5e4 | 200 | sequential, foreach, psock, mirai | 1, 2, 4, 8, 16 | 5 |
 
 `forge` and `expct` appear in four variants: evidence 100 or 200 rows, row mode `separate` or `or`, with `n_synth` 1 or 100.
+`lik_partial` is `lik()` on 80 rows with one variable left out, so no `arf` can assign leaves; older refs join all leaves with all rows there, which is why the query is small.
 Evidence stays at 200 because the 0.2.5 anchor needs more than a node for `expct` at 1000.
 
 Backends:

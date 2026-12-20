@@ -193,9 +193,9 @@ test_that("every benchmark dependency is present", {
 
 source("bench/cells.R")
 
-test_that("the quick tier is sequential, small, and covers the five ops", {
+test_that("the quick tier is sequential, small, and covers every op", {
   cells <- bench_cells("quick")
-  expect_setequal(cells$op, c("adversarial_rf", "forde", "lik", "forge", "expct"))
+  expect_setequal(cells$op, c("adversarial_rf", "forde", "lik", "lik_partial", "forge", "expct"))
   expect_true(all(cells$backend == "sequential"))
   expect_true(all(cells$n <= 1e4))
   expect_true(all(cells$iters == 5))
