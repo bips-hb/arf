@@ -214,7 +214,9 @@ bench_cell_walltime <- function(
 # expct on cran-0.2.5 at n = 5e4 peaks near 250 GB per 100 evidence rows and
 # scales about linearly in the evidence count; row mode moves it far less.
 .bench_heavy_mb <- function(cells) {
-  much <- !is.na(cells$n_evidence) & cells$n_evidence >= 200
+  # lik_partial: about 38 GB per concurrent batch before the row-wise kernel,
+  # extrapolated from n = 1e4 with 50 trees
+  much <- (!is.na(cells$n_evidence) & cells$n_evidence >= 200) | cells$op == "lik_partial"
   ifelse(much, 500000L, 275000L)
 }
 
