@@ -12,7 +12,8 @@
 #'   inequalities; or (3) a posterior distribution over leaves. See Details.
 #' @param arf Pre-trained \code{\link{adversarial_rf}} or other object of class
 #'   \code{ranger}. This is not required but speeds up computation considerably
-#'   for total evidence queries. (Ignored for partial evidence queries.)
+#'   for total evidence queries. (Ignored for partial evidence queries, which
+#'   check every leaf for each sample.)
 #' @param oob Only use out-of-bag leaves for likelihood estimation? If
 #'   \code{TRUE}, \code{x} must be the same dataset used to train \code{arf}.
 #'   Only applicable for total evidence queries.
@@ -173,8 +174,10 @@ lik <- function(
   # Once per call rather than per fold: only leaves with weight (and, with an
   # arf, only those the query reaches), and for truncnorm the per-leaf
   # normalizer. The subset is a copy, so := leaves the caller's params alone.
-  if (!all(factor_cols)) {
-    used <- if (is.null(preds)) leaves else intersect(leaves, preds$f_idx)
+  if (is.null(preds)) {
+    leaf_tab <- arf_lik_leaves(params, omega, names(x)[!factor_cols], names(x)[factor_cols])
+  } else if (!all(factor_cols)) {
+    used <- intersect(leaves, preds$f_idx)
     params$cnt <- params$cnt[f_idx %in% used]
     if (params$meta[class == 'numeric', unique(family)] == 'truncnorm') {
       params$cnt[, lognorm := arf_log_truncnorm_const(min, max, mu, sigma)]
@@ -191,12 +194,26 @@ lik <- function(
   }
   batch_idx <- suppressWarnings(split(seq_len(n), seq_len(k)))
 
-  # Per-fold work lives once in arf_lik_fold() (lik_workers.R). This closure
-  # adapts it to foreach; `arf` is used only via is.null() (preds carries the
-  # arf-derived leaf assignments), passed to the worker as a boolean.
-  lik_fn <- function(fold, arf) {
-    arf_lik_fold(fold, params, x, factor_cols, leaves, omega, preds, batch_idx, pure, !is.null(arf))
+  # Per-fold work lives in lik_workers.R: arf_lik_fold() when the arf gives each
+  # obs its leaves, else arf_lik_fold_rows(), which checks every leaf. The
+  # closure adapts them to foreach.
+  if (is.null(preds)) {
+    worker <- arf_lik_fold_rows
+    args <- list(leaf_tab = leaf_tab, x = x, batch_idx = batch_idx)
+  } else {
+    worker <- arf_lik_fold
+    args <- list(
+      params = params,
+      x = x,
+      factor_cols = factor_cols,
+      leaves = leaves,
+      omega = omega,
+      preds = preds,
+      batch_idx = batch_idx,
+      pure = pure
+    )
   }
+  lik_fn <- function(fold) do.call(worker, c(list(fold), args))
   # Parallelism is across folds: a single fold is inherently serial. mirai only
   # for k > 1.
   use_mirai <- FALSE
@@ -206,25 +223,13 @@ lik <- function(
   }
   if (use_mirai) {
     arf_load_on_daemons() # daemons need arf (worker uses bare data.table verbs)
-    out <- arf_mirai_tree_map(
-      k,
-      arf_lik_fold,
-      list(
-        params = mori::share(params),
-        x = mori::share(x),
-        factor_cols = factor_cols,
-        leaves = mori::share(leaves),
-        omega = mori::share(omega),
-        preds = if (!is.null(preds)) mori::share(preds) else NULL,
-        batch_idx = mori::share(batch_idx),
-        pure = pure,
-        has_arf = !is.null(arf)
-      )
-    )
+    shared <- setdiff(names(args), c("factor_cols", "pure"))
+    args[shared] <- lapply(args[shared], mori::share)
+    out <- arf_mirai_tree_map(k, worker, args)
   } else if (isTRUE(parallel) && k > 1) {
-    out <- foreach(fold = seq_len(k), .combine = rbind) %dopar% lik_fn(fold, arf)
+    out <- foreach(fold = seq_len(k), .combine = rbind) %dopar% lik_fn(fold)
   } else {
-    out <- foreach(fold = seq_len(k), .combine = rbind) %do% lik_fn(fold, arf)
+    out <- foreach(fold = seq_len(k), .combine = rbind) %do% lik_fn(fold)
   }
 
   # Folds return per-obs log-likelihoods, already reduced against omega inside

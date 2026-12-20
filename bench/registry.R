@@ -49,12 +49,16 @@ bench_make_registry <- function(dir, cluster = c("local", "slurm")) {
   calls <- list(
     forde = "parallel",
     lik = c("arf", "batch", "parallel"),
+    lik_partial = c("batch", "parallel"),
     forge = c("n_synth", "evidence", "stepsize", "evidence_row_mode", "parallel", "verbose"),
     expct = c("evidence", "stepsize", "evidence_row_mode", "parallel", "verbose"),
     adversarial_rf = c("num_trees", "parallel", "verbose")
   )
+  needed <- calls[cell$op]
+  # The op is a variant of lik(), not a function of its own
+  names(needed) <- sub("^lik_partial$", "lik", names(needed))
   for (ref in refs) {
-    bench_assert_args(ref$lib, calls[cell$op])
+    bench_assert_args(ref$lib, needed)
   }
   bench_run_cell(cell, refs, job_id = Sys.getenv("SLURM_JOB_ID", NA_character_))
 }

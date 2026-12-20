@@ -5,12 +5,12 @@
   ev <- cells$op %in% c("forge", "expct")
   cells$n_evidence <- ifelse(ev, n_evidence, NA_integer_)
   cells$n_synth <- ifelse(cells$op == "forge", n_synth, NA_integer_)
-  cells$n_folds <- ifelse(cells$op == "lik", 8L, NA_integer_)
+  cells$n_folds <- ifelse(cells$op %in% c("lik", "lik_partial"), 8L, NA_integer_)
   cells$rowmode <- ifelse(ev, rowmode, NA_character_)
   cells
 }
 
-.bench_ops <- c("adversarial_rf", "forde", "lik", "forge", "expct")
+.bench_ops <- c("adversarial_rf", "forde", "lik", "lik_partial", "forge", "expct")
 
 # quick: sequential, small, minutes. What `make bench` runs.
 .bench_cells_quick <- function() {
@@ -134,7 +134,8 @@ BENCH_NODE_FRACTIONS <- c(1 / 16, 1 / 8, 1 / 4, 1 / 2, 1)
 # measured peaks of cran-0.2.5, the hungriest ref, with headroom: a capped
 # measurement is worthless, an over-request only costs queue position.
 bench_cell_memory_mb <- function(cells) {
-  heavy <- cells$op %in% c("expct", "forge")
+  # lik_partial: refs before the row-wise kernel join every leaf with every obs
+  heavy <- cells$op %in% c("expct", "forge", "lik_partial")
   ifelse(
     cells$n <= 1000,
     16000L,

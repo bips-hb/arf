@@ -245,6 +245,10 @@ bench_assert_cgroup <- function() {
       )
     },
     lik = function() lik(psi, X, arf = arf, batch = op_args$batch, parallel = par),
+    # One variable left out, so the arf cannot assign leaves
+    lik_partial = function() {
+      lik(psi, X[seq_len(op_args$n_query), -1], batch = op_args$batch, parallel = par)
+    },
     adversarial_rf = function() adversarial_rf(X, num_trees = op_args$trees, parallel = par, verbose = FALSE),
     stop("unknown op: ", op)
   )
@@ -395,6 +399,10 @@ bench_measure_floor <- function(lib, data_path) {
   if (!isTRUE(r$ok)) NA_real_ else r$peak_mb
 }
 
+# Query rows of lik_partial, few because older refs need memory for
+# leaves x obs x variables: about 10 rows per batch at 8 folds.
+BENCH_PARTIAL_ROWS <- 80L
+
 ## ---- correctness digest -----------------------------------------------------
 # "exact" hashes rounded values. "summary" hashes rounded column means and sds,
 # for ops whose output is a random sample: an exact hash there also moves when
@@ -403,6 +411,7 @@ bench_measure_floor <- function(lib, data_path) {
 BENCH_DIGEST_KIND <- c(
   forde = "exact",
   lik = "exact",
+  lik_partial = "exact",
   adversarial_rf = "none",
   forge = "summary",
   expct = "summary"

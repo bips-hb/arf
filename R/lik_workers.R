@@ -1,16 +1,16 @@
 #' @keywords internal
 #' @noRd
 
-# Per-fold worker for lik(), extracted so foreach and mirai backends share one
-# definition (params/x/preds/omega mori-shared under mirai). `has_arf` replaces
-# the closed-over arf object (only used for is.null() branching; preds carries
-# the arf-derived leaf assignments). Uses bare data.table verbs, so mirai
-# daemons must have arf loaded (arf imports data.table).
-arf_lik_fold <- function(fold, params, x, factor_cols, leaves, omega, preds, batch_idx, pure, has_arf) {
+# Per-fold workers for lik(), extracted so foreach and mirai backends share one
+# definition (large arguments mori-shared under mirai). mirai daemons must have
+# arf loaded: they use bare data.table verbs and arf's C routines.
+
+# With an arf: preds carries the leaf each obs falls in, per tree.
+arf_lik_fold <- function(fold, params, x, factor_cols, leaves, omega, preds, batch_idx, pure) {
   # To avoid data.table check issues
   tree <- cvg <- leaf <- variable <- mu <- sigma <- value <- obs <- prob <-
     V1 <- relation <- f_idx <- wt <- val <- family <- f_idx_uncond <- . <-
-      lik <- lik_cnt <- lik_cat <- s_idx <- min <- max <- lognorm <- m <- NULL
+      lik <- lik_cnt <- lik_cat <- min <- max <- lognorm <- m <- NULL
 
   psi_cnt <- psi_cat <- NULL
 
@@ -23,15 +23,10 @@ arf_lik_fold <- function(fold, params, x, factor_cols, leaves, omega, preds, bat
       variable.factor = FALSE
     )
     # lik() already cut params$cnt to the weighted leaves and added `lognorm`
-    if (!has_arf) {
-      psi_cnt <- merge(params$cnt, x_long, by = 'variable', sort = FALSE, allow.cartesian = TRUE)
-      rm(x_long)
-    } else {
-      preds_cnt <- merge(preds[f_idx %in% leaves], x_long, by = 'obs', sort = FALSE, allow.cartesian = TRUE)
-      rm(x_long)
-      psi_cnt <- merge(params$cnt, preds_cnt, by = c('f_idx', 'variable'), sort = FALSE)
-      rm(preds_cnt)
-    }
+    preds_cnt <- merge(preds[f_idx %in% leaves], x_long, by = 'obs', sort = FALSE, allow.cartesian = TRUE)
+    rm(x_long)
+    psi_cnt <- merge(params$cnt, preds_cnt, by = c('f_idx', 'variable'), sort = FALSE)
+    rm(preds_cnt)
     if (fam == 'truncnorm') {
       psi_cnt[, lik := arf_log_dtruncnorm(value, min, max, mu, sigma, lognorm = lognorm)]
     } else if (fam == 'unif') {
@@ -40,10 +35,6 @@ arf_lik_fold <- function(fold, params, x, factor_cols, leaves, omega, preds, bat
     # Leaves cover (min, max]: ranger sends x <= threshold left
     psi_cnt[value <= min, lik := -Inf]
     psi_cnt <- psi_cnt[, .(lik = sum(lik)), by = .(f_idx, obs)][lik > -Inf]
-    if (!has_arf & !isTRUE(pure)) {
-      # Leaves with zero continuous density need no categorical grid
-      leaves <- psi_cnt[, unique(f_idx)]
-    }
   }
 
   # Categorical data
@@ -55,68 +46,19 @@ arf_lik_fold <- function(fold, params, x, factor_cols, leaves, omega, preds, bat
       value.name = 'val',
       variable.factor = FALSE
     )
-    # Speedups are possible if there are many duplicates
-    is_unique <- !duplicated(x_tmp)
-    if (all(is_unique)) {
-      x_unique <- x_long
-      colnames(x_unique)[1] <- 's_idx'
-    } else {
-      x_dt <- as.data.table(x_tmp)
-      x_pattern <- unique(x_dt)
-      x_unique <- melt(
-        data.table(s_idx = seq_len(nrow(x_pattern)), x_pattern),
-        id.vars = 's_idx',
-        value.name = 'val',
-        variable.factor = FALSE
-      )
-      # Each row maps to the pattern it matches, duplicates included
-      idx_dt <- data.table(
-        obs = batch_idx[[fold]],
-        s_idx = x_pattern[x_dt, on = names(x_dt), which = TRUE]
-      )
-    }
-    if (!has_arf) {
-      grd <- rbindlist(lapply(which(factor_cols), function(j) {
-        expand.grid(
-          'f_idx' = leaves,
-          'variable' = colnames(x)[j],
-          'val' = x_long[variable == colnames(x)[j], unique(val)],
-          stringsAsFactors = FALSE
-        )
-      }))
-      rm(x_long)
-      psi_cat <- merge(
-        params$cat[f_idx %in% leaves],
-        grd,
-        by = c('f_idx', 'variable', 'val'),
-        sort = FALSE,
-        all.y = TRUE
-      )
-      rm(grd)
-      psi_cat[, prob := fifelse(is.na(prob), -Inf, log(prob))]
-      psi_cat <- merge(psi_cat, x_unique, by = c('variable', 'val'), sort = FALSE, allow.cartesian = TRUE)
-      psi_cat <- psi_cat[, .(lik = sum(prob)), by = .(f_idx, s_idx)][lik > -Inf]
-      if (all(is_unique)) {
-        setnames(psi_cat, 's_idx', 'obs')
-      } else {
-        psi_cat <- merge(psi_cat, idx_dt, by = 's_idx', sort = FALSE, allow.cartesian = TRUE)[, s_idx := NULL]
-        setcolorder(psi_cat, c('f_idx', 'obs', 'lik'))
-      }
-    } else {
-      preds_cat <- merge(preds[f_idx %in% leaves], x_long, by = 'obs', sort = FALSE, allow.cartesian = TRUE)
-      rm(x_long)
-      psi_cat <- merge(
-        params$cat,
-        preds_cat,
-        by = c('f_idx', 'variable', 'val'),
-        sort = FALSE,
-        allow.cartesian = TRUE,
-        all.y = TRUE
-      )
-      rm(preds_cat)
-      psi_cat[, prob := fifelse(is.na(prob), -Inf, log(prob))]
-      psi_cat <- psi_cat[, .(lik = sum(prob)), by = .(f_idx, obs)][lik > -Inf]
-    }
+    preds_cat <- merge(preds[f_idx %in% leaves], x_long, by = 'obs', sort = FALSE, allow.cartesian = TRUE)
+    rm(x_long)
+    psi_cat <- merge(
+      params$cat,
+      preds_cat,
+      by = c('f_idx', 'variable', 'val'),
+      sort = FALSE,
+      allow.cartesian = TRUE,
+      all.y = TRUE
+    )
+    rm(preds_cat)
+    psi_cat[, prob := fifelse(is.na(prob), -Inf, log(prob))]
+    psi_cat <- psi_cat[, .(lik = sum(prob)), by = .(f_idx, obs)][lik > -Inf]
   }
 
   # Put it together, on the log scale. Both blocks drop zero-density leaves, so
@@ -143,4 +85,51 @@ arf_lik_fold <- function(fold, params, x, factor_cols, leaves, omega, preds, bat
   psi_x <- psi_x[, .(lik = sum(lik), m = max(m)), by = obs]
   psi_x[, lik := m + log(lik)][, m := NULL]
   psi_x
+}
+
+# Without leaf assignments: every weighted leaf is checked against every obs, in
+# C and one obs at a time, so memory does not grow with leaves x obs.
+arf_lik_fold_rows <- function(fold, leaf_tab, x, batch_idx) {
+  obs <- batch_idx[[fold]]
+  x_cnt <- lapply(names(leaf_tab$cnt), function(v) as.double(x[[v]][obs]))
+  x_cat <- lapply(names(leaf_tab$cat), function(v) match(as.character(x[[v]][obs]), leaf_tab$lvls[[v]]))
+  lik <- .Call(
+    C_arf_lik_rows,
+    leaf_tab$logw,
+    leaf_tab$cnt,
+    x_cnt,
+    leaf_tab$cat,
+    x_cat,
+    length(obs),
+    leaf_tab$truncnorm
+  )
+  data.table(obs = obs, lik = lik)
+}
+
+# Leaf weights and parameters of the queried variables as plain vectors aligned
+# by leaf, the layout C_arf_lik_rows() takes. Evidence can weight a leaf once
+# per condition it satisfies, so weights are summed per leaf first.
+arf_lik_leaves <- function(params, omega, cnt_vars, cat_vars) {
+  . <- f_idx <- wt <- variable <- val <- prob <- pos <- family <- NULL
+  omega <- omega[, .(wt = sum(wt)), by = f_idx]
+  leaves <- omega$f_idx
+  truncnorm <- "truncnorm" %in% params$meta$family
+  cnt <- lapply(stats::setNames(nm = cnt_vars), function(v) {
+    rows <- params$cnt[.(leaves, v), on = c("f_idx", "variable"), which = TRUE]
+    cols <- if (truncnorm) c("min", "max", "mu", "sigma") else c("min", "max")
+    lp <- lapply(cols, function(col) as.double(params$cnt[[col]][rows]))
+    if (truncnorm) c(lp, list(arf_log_truncnorm_const(lp[[1]], lp[[2]], lp[[3]], lp[[4]]))) else lp
+  })
+  lvls <- list()
+  cat <- lapply(stats::setNames(nm = cat_vars), function(v) {
+    cv <- params$cat[variable == v, .(pos = match(f_idx, leaves), val, prob)]
+    cv <- setorder(cv[!is.na(pos)], pos)
+    lvls[[v]] <<- unique(cv$val)
+    list(
+      as.integer(c(0, cumsum(tabulate(cv$pos, length(leaves))))),
+      match(cv$val, lvls[[v]]),
+      log(as.double(cv$prob))
+    )
+  })
+  list(logw = log(as.double(omega$wt)), cnt = cnt, cat = cat, lvls = lvls, truncnorm = truncnorm)
 }

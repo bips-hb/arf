@@ -29,7 +29,8 @@ inequalities; or (3) a posterior distribution over leaves. See Details.}
 
 \item{arf}{Pre-trained \code{\link{adversarial_rf}} or other object of class
 \code{ranger}. This is not required but speeds up computation considerably
-for total evidence queries. (Ignored for partial evidence queries.)}
+for total evidence queries. (Ignored for partial evidence queries, which
+check every leaf for each sample.)}
 
 \item{oob}{Only use out-of-bag leaves for likelihood estimation? If
 \code{TRUE}, \code{x} must be the same dataset used to train \code{arf}.

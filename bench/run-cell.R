@@ -80,6 +80,7 @@ bench_schema <- function() {
     forge = list(n_synth = cell$n_synth, stepsize = 0L, rowmode = cell$rowmode),
     expct = list(stepsize = 0L, rowmode = cell$rowmode),
     lik = list(batch = ceiling(cell$n / cell$n_folds)),
+    lik_partial = list(n_query = BENCH_PARTIAL_ROWS, batch = ceiling(BENCH_PARTIAL_ROWS / cell$n_folds)),
     adversarial_rf = list(trees = cell$trees),
     list()
   )
