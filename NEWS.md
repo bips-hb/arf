@@ -14,6 +14,9 @@
 * Fix `expct()` failing with "dt passed to setcolorder has no names" when `evidence` covers every variable and `query` is left at its default: it now estimates all variables
 * Fix `darf()`, `rarf()` and `earf()` ignoring a pre-trained `arf` or `params` passed via `...`: they retrained and recomputed anyway, then failed with "formal argument 'params' matched by multiple actual arguments"
 * Fix a crash when arf runs with `parallel = TRUE` inside a forked worker (`future::plan(multicore)`, `mclapply()`, fork-based `doParallel`) while mirai daemons exist in the parent process: the child inherited the daemon connection and used it, which aborts the process since mirai is not fork-safe. Forked children now ignore the parent's daemons and use the `foreach` path; forcing `options(arf.backend = "mirai")` there errors with an explanation
+* New argument `match_moments` for `forde()`: with `TRUE`, truncated normal leaf parameters are chosen such that the truncated distribution has the mean and variance of the data in the leaf.
+  By default, they are the mean and standard deviation of the leaf's data, and truncation then shifts the mean and shrinks the variance.
+  Matching mostly helps for skewed or bounded features with finite bounds, and can hurt for approximately Gaussian data with many features, so it is off by default.
 * `forge()` draws truncated normal values with its own log-scale inverse-CDF sampler, which stays exact far in the tails. truncnorm moves from Imports to Suggests.
   Draws for a given seed differ from earlier versions.
   The sampler and the truncated normal densities used by `lik()`, `forge()` and `expct()` are implemented in C, so arf now needs compilation and R >= 4.1.0.

@@ -232,3 +232,137 @@ SEXP C_arf_lik_rows(SEXP logw, SEXP cnt, SEXP xcnt, SEXP cat, SEXP xcat, SEXP nr
   UNPROTECT(1);
   return out;
 }
+
+/* Moment matching: (mu, sigma) such that N(mu, sigma^2) truncated to [a, b] has
+ * a given mean and variance. In eta = (mu / sigma^2, -1 / (2 sigma^2)) this
+ * maximizes a concave function, so damped Newton converges from anywhere.
+ * Everything below works in units standardized to target mean 0, variance 1. */
+
+/* Mean, central moments 2 to 4 and log-partition function */
+typedef struct { double mean, c2, c3, c4, logA; } moments_t;
+
+static moments_t tn_moments(double a, double b, double mu, double sigma) {
+  double al = (a - mu) / sigma, be = (b - mu) / sigma, lz = log_const(a, b, mu, sigma);
+  double pa = R_FINITE(al) ? exp(dnorm(al, 0, 1, 1) - lz) : 0;
+  double pb = R_FINITE(be) ? exp(dnorm(be, 0, 1, 1) - lz) : 0;
+  /* al^k * phi(al) vanishes at an infinite bound */
+  if (!R_FINITE(al)) al = 0;
+  if (!R_FINITE(be)) be = 0;
+  double m1 = pa - pb, m2 = 1 + al * pa - be * pb;
+  double m3 = 2 * m1 + al * al * pa - be * be * pb;
+  double m4 = 3 * m2 + al * al * al * pa - be * be * be * pb;
+  double s2 = sigma * sigma;
+  moments_t m;
+  m.mean = mu + sigma * m1;
+  m.c2 = s2 * (m2 - m1 * m1);
+  m.c3 = s2 * sigma * (m3 - 3 * m1 * m2 + 2 * m1 * m1 * m1);
+  m.c4 = s2 * s2 * (m4 - 4 * m1 * m3 + 6 * m1 * m1 * m2 - 3 * m1 * m1 * m1 * m1);
+  m.logA = mu * mu / (2 * s2) + log(sigma) + M_LN_SQRT_2PI + lz;
+  return m;
+}
+
+/* Mean and variance of the density proportional to exp(e x) on [a, b], the
+ * limit of the truncated normal as sigma grows with mu / sigma^2 = e */
+static void tilted(double a, double b, double e, double *mean, double *var) {
+  if (!R_FINITE(a) || !R_FINITE(b)) {
+    *mean = (R_FINITE(a) ? a : b) - 1 / e;
+    *var = 1 / (e * e);
+    return;
+  }
+  double w = b - a, t = e * w, at = fabs(t);
+  if (at < 1e-2) {
+    *mean = (a + b) / 2 + w * (t / 12 - t * t * t / 720);
+    *var = w * w * (1.0 / 12 - t * t / 240);
+    return;
+  }
+  double q = 1 / expm1(at), d = w * (1 / at - q);
+  *mean = t > 0 ? b - d : a + d;
+  *var = w * w * (1 / (at * at) - q * (1 + q));
+}
+
+/* e for which tilted() has mean 0: Newton, bisecting when it leaves the bracket */
+static double solve_tilt(double a, double b) {
+  if (!R_FINITE(b)) return 1 / a;
+  if (!R_FINITE(a)) return 1 / b;
+  double lo = 1 / a, hi = 1 / b, e = 0, m, v;
+  for (int i = 0; i < 200 && hi - lo > 1e-15 * (hi + fabs(lo)); i++) {
+    tilted(a, b, e, &m, &v);
+    if (fabs(m) < 1e-13 * (b - a)) break;
+    if (m > 0) hi = e; else lo = e;
+    double next = e - m / v;
+    e = (next > lo && next < hi) ? next : (lo + hi) / 2;
+  }
+  return e;
+}
+
+static void match_std(double a, double b, double *mu, double *sigma) {
+  *mu = 0;
+  *sigma = 1;
+  if (!R_FINITE(a) && !R_FINITE(b)) return;
+  double e = solve_tilt(a, b), tmean, tvar;
+  tilted(a, b, e, &tmean, &tvar);
+  /* The variance has its supremum in the tilted limit. If the target exceeds
+   * it, only the mean can be matched. sigma stands in for infinity, relative to
+   * the length the density covers: larger would cost the mean its digits. */
+  double smax = 100 * fmin2(b - a, 1 / fabs(e));
+  int limit = tvar <= 1;
+  if (!limit) {
+    double e1 = 0, e2 = -0.5;
+    moments_t m = tn_moments(a, b, 0, 1);
+    double ll = e2 - m.logA;
+    for (int it = 0; it < 100; it++) {
+      double g1 = -m.mean, g2 = 1 - (m.c2 + m.mean * m.mean);
+      if (fabs(g1) < 1e-8 && fabs(g2) < 1e-8) break;
+      double h11 = m.c2, h12 = 2 * m.mean * m.c2 + m.c3;
+      double h22 = 4 * m.mean * m.mean * m.c2 + 4 * m.mean * m.c3 + m.c4 - m.c2 * m.c2;
+      double det = h11 * h22 - h12 * h12;
+      if (!(det > 0)) break; /* rounding, only close to the limit */
+      double d1 = (h22 * g1 - h12 * g2) / det, d2 = (h11 * g2 - h12 * g1) / det, step = 1;
+      int ok = 0;
+      for (int h = 0; h < 40 && !ok; h++, step /= 2) {
+        double n1 = e1 + step * d1, n2 = e2 + step * d2;
+        if (n2 >= 0) continue;
+        moments_t nm = tn_moments(a, b, -n1 / (2 * n2), sqrt(-1 / (2 * n2)));
+        double nll = n2 - nm.logA;
+        if (R_FINITE(nll) && nll >= ll - 1e-12) {
+          e1 = n1;
+          e2 = n2;
+          m = nm;
+          ll = nll;
+          ok = 1;
+        }
+      }
+      if (!ok || -1 / (2 * e2) > smax * smax) break;
+    }
+    *mu = -e1 / (2 * e2);
+    *sigma = sqrt(-1 / (2 * e2));
+    /* Newton stops short only next to the limit */
+    limit = *sigma > smax || !(fabs(m.mean) < 1e-6 && fabs(m.c2 - 1) < 1e-6);
+  }
+  if (limit) {
+    *sigma = smax;
+    *mu = e * smax * smax;
+  }
+}
+
+/* mu and sigma hold the target mean and sd. A mean on a bound has no solution,
+ * so those elements stay as they are. */
+SEXP C_arf_match_truncnorm(SEXP a, SEXP b, SEXP mu, SEXP sigma) {
+  R_xlen_t n = XLENGTH(a);
+  const char *names[] = {"mu", "sigma", ""};
+  SEXP out = PROTECT(mkNamed(VECSXP, names));
+  SEXP out_mu = allocVector(REALSXP, n);
+  SET_VECTOR_ELT(out, 0, out_mu);
+  SEXP out_sigma = allocVector(REALSXP, n);
+  SET_VECTOR_ELT(out, 1, out_sigma);
+  const double *pa = REAL(a), *pb = REAL(b), *pm = REAL(mu), *ps = REAL(sigma);
+  double *om = REAL(out_mu), *os = REAL(out_sigma);
+  for (R_xlen_t i = 0; i < n; i++) {
+    double lo = (pa[i] - pm[i]) / ps[i], hi = (pb[i] - pm[i]) / ps[i], m = 0, s = 1;
+    if (lo < 0 && hi > 0) match_std(lo, hi, &m, &s);
+    om[i] = pm[i] + ps[i] * m;
+    os[i] = ps[i] * s;
+  }
+  UNPROTECT(1);
+  return out;
+}

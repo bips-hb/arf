@@ -39,6 +39,14 @@ arf_etruncnorm <- function(a, b, mu, sigma) {
   pmin(pmax(out, a), b)
 }
 
+# Location and scale for which the normal truncated to [a, b] has mean `mean` and
+# sd `sd`, as list(mu, sigma). Where [a, b] is too short for that sd, only the
+# mean is matched, by a nearly exponential density; see src/truncnorm.c.
+arf_match_truncnorm <- function(a, b, mean, sd) {
+  args <- arf_recycle(length(a), a, b, mean, sd)
+  .Call(C_arf_match_truncnorm, args[[1]], args[[2]], args[[3]], args[[4]])
+}
+
 # Truncated normal draws, one per element; see src/truncnorm.c
 arf_rtruncnorm <- function(n, a, b, mu, sigma) {
   args <- arf_recycle(n, a, b, mu, sigma)
