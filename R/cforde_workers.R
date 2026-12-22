@@ -175,6 +175,6 @@ arf_cond_leaf_params <- function(params, cparams, pairs, type = c("cnt", "cat"),
 arf_leaf_params <- function(params, v) {
   . <- NULL
   rows <- params$cnt[.(params$forest$f_idx, v), on = c("f_idx", "variable"), which = TRUE]
-  cols <- intersect(c("min", "max", "mu", "sigma", "NA_share"), names(params$cnt))
+  cols <- intersect(c("min", "max", "mu", "sigma", "NA_share", "leaf_mean"), names(params$cnt))
   stats::setNames(lapply(cols, function(col) params$cnt[[col]][rows]), cols)
 }

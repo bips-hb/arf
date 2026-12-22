@@ -73,8 +73,16 @@ arf_expct_step <- function(
   cnt_vars <- intersect(params$meta[family != 'multinom', variable], query)
   leaf_means <- lapply(stats::setNames(nm = cnt_vars), function(v) {
     lp <- arf_leaf_params(params, v)
-    # unif leaves carry no mu: their mean is the midpoint
-    list(x = if (is.null(lp$mu)) (lp$min + lp$max) / 2 else lp$mu, all_na = lp$NA_share == 1)
+    # unif leaves carry no mu: their mean is the midpoint. With match_moments,
+    # mu is not the leaf mean, so forde() keeps that separately.
+    x <- if (is.null(lp$mu)) {
+      (lp$min + lp$max) / 2
+    } else if (is.null(lp$leaf_mean)) {
+      lp$mu
+    } else {
+      lp$leaf_mean
+    }
+    list(x = x, all_na = lp$NA_share == 1)
   })
 
   # Synthesize expectations for one block of conditions (subset of omega
@@ -101,8 +109,13 @@ arf_expct_step <- function(
         )[prob > 0, ]
         cond[, wt := fifelse(NA_share == 1, 0, wt * prob)]
         if (fam == 'truncnorm') {
-          cond[params$cnt, on = .(f_idx_uncond = f_idx, variable), narrowed := min != i.min | max != i.max]
-          cond[, x := fifelse(is.na(val), mu, val)]
+          mean_col <- if ("leaf_mean" %in% names(params$cnt)) "i.leaf_mean" else "i.mu"
+          cond[
+            params$cnt,
+            on = .(f_idx_uncond = f_idx, variable),
+            c("narrowed", "x") := .(min != i.min | max != i.max, get(mean_col))
+          ]
+          cond[!is.na(val), x := val]
           cond[is.na(val) & narrowed == TRUE, x := arf_etruncnorm(min, max, mu, sigma)]
         } else {
           # unif leaves carry no mu: their mean is the midpoint

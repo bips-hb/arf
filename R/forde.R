@@ -28,6 +28,11 @@
 #' @param parallel Compute in parallel? Requires a registered \code{foreach}
 #'   backend (\code{doParallel}, \code{doFuture}) or active \code{mirai}
 #'   daemons. See \code{\link{arf-options}}.
+#' @param match_moments Choose the truncated normal parameters such that the
+#'   truncated distribution has the mean and variance of the data in the leaf?
+#'   If \code{FALSE} (the default), the leaf's mean and standard deviation are
+#'   used as location and scale of the normal distribution before truncation.
+#'   Only applies to \code{family = "truncnorm"}. See Details.
 #'
 #'
 #' @details
@@ -41,6 +46,20 @@
 #' Currently, \code{forde} only provides support for a limited number of
 #' distributional families: truncated normal or uniform for continuous data,
 #' and multinomial for discrete data.
+#'
+#' With \code{family = "truncnorm"}, \code{forde} by default plugs the mean and
+#' standard deviation of the data in a leaf into a normal distribution, which is
+#' then truncated to the leaf's bounds. Truncation pulls the mean towards the
+#' center of the leaf and reduces the variance, so the leaf's distribution does
+#' not have the moments of its data. With \code{match_moments = TRUE}, location
+#' and scale are chosen such that it does. If the data vary more than any
+#' truncated normal on the leaf can, only the mean is matched. This mostly helps
+#' for skewed or bounded features in combination with finite bounds, where means
+#' of synthetic data get closer to those of the original data. It can reduce the
+#' fit for approximately Gaussian data with many features. \code{mu} and
+#' \code{sigma} in the output then are only parameters of the untruncated normal
+#' and can lie far outside the leaf, and the additional column \code{leaf_mean}
+#' holds the mean of the data in the leaf.
 #'
 #' Though \code{forde} was designed to take an adversarial random forest as
 #' input, the function's first argument can in principle be any object of class
@@ -123,13 +142,14 @@ forde <- function(
   finite_bounds = c('no', 'local', 'global'),
   alpha = 0,
   epsilon = 0,
-  parallel = TRUE
+  parallel = TRUE,
+  match_moments = FALSE
 ) {
   # To avoid data.table check issues
   tree <- n_oob <- cvg <- leaf <- variable <- count <- sd <- value <- psi_cnt <-
     psi_cat <- f_idx <- sigma <- new_min <- new_max <- mid <- sigma0 <- prob <-
       val <- val_count <- level <- all_na <- i <- k <- cnt <- . <- NA_share <-
-        mu <- length_emp <- max_emp <- min_emp <- inbag <- n_inbag <- NULL
+        mu <- length_emp <- max_emp <- min_emp <- inbag <- n_inbag <- n_obs <- leaf_mean <- NULL
 
   # Prelimz
   if (isTRUE(oob) & !nrow(x) %in% c(arf$num.samples, arf$num.samples / 2)) {
@@ -150,6 +170,13 @@ forde <- function(
     )
   }
 
+  if (!isTRUE(match_moments) && !isFALSE(match_moments)) {
+    stop('match_moments must be TRUE or FALSE.')
+  }
+  if (match_moments && family == 'unif') {
+    match_moments <- FALSE
+    warning('match_moments only applies to family = "truncnorm" and is ignored.')
+  }
   if (alpha < 0) {
     stop('alpha must be nonnegative.')
   }
@@ -288,7 +315,8 @@ forde <- function(
       epsilon,
       family,
       lvl_df_rf,
-      alpha
+      alpha,
+      match_moments
     )
   }
   if (use_mirai) {
@@ -310,7 +338,8 @@ forde <- function(
         epsilon = epsilon,
         family = family,
         lvl_df_rf = mori::share(lvl_df_rf),
-        alpha = alpha
+        alpha = alpha,
+        match_moments = match_moments
       ),
       combine = arf_combine_psi
     )
@@ -326,6 +355,13 @@ forde <- function(
   # Continuous case
   if (!all(factor_cols)) {
     psi_cnt <- psi_pair$cnt
+    if (match_moments) {
+      # mu no longer is the leaf mean afterwards, which expct() needs
+      psi_cnt[, leaf_mean := mu]
+      # A single value has no spread to match: its sigma is the prior's
+      psi_cnt[n_obs > 1, c('mu', 'sigma') := arf_match_truncnorm(min, max, mu, sigma)]
+      psi_cnt[, n_obs := NULL]
+    }
     setkey(psi_cnt, f_idx, variable)
     setcolorder(psi_cnt, c('f_idx', 'variable'))
   } else {

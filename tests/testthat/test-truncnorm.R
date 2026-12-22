@@ -174,3 +174,44 @@ test_that("C sampler matches its R reference draw for draw", {
   set.seed(11)
   expect_identical(arf_rtruncnorm(n, a, b, mu, sigma), ref)
 })
+
+test_that("moment matching reproduces the target mean and sd", {
+  # Targets are the moments of known truncated normals, so solutions exist
+  a <- c(-1, -1, 0, 0, -Inf, 2, -Inf)
+  b <- c(1, 1, 1, Inf, 0.5, 3, Inf)
+  mu <- c(0, 0.7, 2, -1, 1, 0, 3)
+  sigma <- c(0.5, 1, 0.8, 1, 0.3, 1, 2)
+  m <- arf_etruncnorm(a, b, mu, sigma)
+  s <- vapply(
+    seq_along(a),
+    function(i) {
+      f <- function(x) (x - m[i])^2 * exp(arf_log_dtruncnorm(x, a[i], b[i], mu[i], sigma[i]))
+      sqrt(stats::integrate(f, a[i], b[i], rel.tol = 1e-11)$value)
+    },
+    numeric(1)
+  )
+  # Location and scale of the data must not matter
+  fit <- arf_match_truncnorm(10 * a + 5, 10 * b + 5, 10 * m + 5, 10 * s)
+  expect_equal(fit$mu, 10 * mu + 5, tolerance = 1e-5)
+  expect_equal(fit$sigma, 10 * sigma, tolerance = 1e-5)
+})
+
+test_that("moment matching keeps the mean where the interval is too short for the sd", {
+  # In order: uniform, more spread than uniform, exponential with one infinite
+  # bound, and means close to a bound
+  a <- c(0, 0, 0, -Inf, 0, 0)
+  b <- c(1, 1, Inf, 0, 1, 1)
+  m <- c(0.5, 0.3, 1, -1, 1e-4, 1 - 1e-4)
+  s <- c(1 / sqrt(12), 0.45, 1.5, 1.5, 1e-2, 1e-2)
+  fit <- arf_match_truncnorm(a, b, m, s)
+  expect_true(all(is.finite(fit$mu)) && all(fit$sigma > 0))
+  expect_lt(max(abs(arf_etruncnorm(a, b, fit$mu, fit$sigma) - m) / s), 1e-3)
+  # The uniform's own moments give a flat density
+  d <- exp(arf_log_dtruncnorm(c(0.01, 0.5, 0.99), 0, 1, fit$mu[1], fit$sigma[1]))
+  expect_equal(d, rep(1, 3), tolerance = 1e-3)
+})
+
+test_that("moment matching leaves a mean on a bound alone", {
+  fit <- arf_match_truncnorm(c(0, 0), c(1, 1), c(0, 1), c(0.2, 0.2))
+  expect_identical(fit, list(mu = c(0, 1), sigma = c(0.2, 0.2)))
+})

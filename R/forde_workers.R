@@ -113,11 +113,12 @@ arf_psi_fn <- function(
   epsilon,
   family,
   lvl_df_rf,
-  alpha
+  alpha,
+  match_moments
 ) {
   list(
     cnt = if (!all(factor_cols)) {
-      cnt_fn(tree, x, factor_cols, pred, inbag.counts, n, oob, bnds, finite_bounds, epsilon, family)
+      cnt_fn(tree, x, factor_cols, pred, inbag.counts, n, oob, bnds, finite_bounds, epsilon, family, match_moments)
     },
     cat = if (any(factor_cols)) {
       cat_fn(tree, x, factor_cols, pred, bnds, oob, lvl_df_rf, alpha)
@@ -126,10 +127,23 @@ arf_psi_fn <- function(
 }
 
 # Worker 2: compute continuous-variable distribution params for one tree.
-arf_psi_cnt_fn <- function(tree, x, factor_cols, pred, inbag.counts, n, oob, bnds, finite_bounds, epsilon, family) {
+arf_psi_cnt_fn <- function(
+  tree,
+  x,
+  factor_cols,
+  pred,
+  inbag.counts,
+  n,
+  oob,
+  bnds,
+  finite_bounds,
+  epsilon,
+  family,
+  match_moments
+) {
   # To avoid data.table check issues
   leaf <- variable <- value <- min_emp <- max_emp <- length_emp <- mu <-
-    sigma <- NA_share <- new_min <- new_max <- mid <- sigma0 <- f_idx <- . <-
+    sigma <- NA_share <- new_min <- new_max <- mid <- sigma0 <- f_idx <- n_obs <- . <-
       NULL
 
   dt <- data.table(x[, !factor_cols, drop = FALSE], leaf = pred[, tree])
@@ -178,6 +192,9 @@ arf_psi_cnt_fn <- function(tree, x, factor_cols, pred, inbag.counts, n, oob, bnd
       ),
       by = .(leaf, variable)
     ]
+    if (match_moments) {
+      dt[, n_obs := sum(!is.na(value)), by = .(leaf, variable)]
+    }
     dt[, c("min_emp", "max_emp") := .(min(value, na.rm = TRUE), max(value, na.rm = TRUE)), by = variable]
     dt[
       NA_share == 1,
