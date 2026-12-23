@@ -14,7 +14,8 @@ forde(
   finite_bounds = c("no", "local", "global"),
   alpha = 0,
   epsilon = 0,
-  parallel = TRUE
+  parallel = TRUE,
+  match_moments = FALSE
 )
 ```
 
@@ -69,6 +70,14 @@ forde(
   (`doParallel`, `doFuture`) or active `mirai` daemons. See
   [`arf-options`](https://bips-hb.github.io/arf/dev/reference/arf-options.md).
 
+- match_moments:
+
+  Choose the truncated normal parameters such that the truncated
+  distribution has the mean and variance of the data in the leaf? If
+  `FALSE` (the default), the leaf's mean and standard deviation are used
+  as location and scale of the normal distribution before truncation.
+  Only applies to `family = "truncnorm"`. See Details.
+
 ## Value
 
 A `list` with 5 elements: (1) parameters for continuous data; (2)
@@ -92,6 +101,21 @@ downstream inference tasks.
 Currently, `forde` only provides support for a limited number of
 distributional families: truncated normal or uniform for continuous
 data, and multinomial for discrete data.
+
+With `family = "truncnorm"`, `forde` by default plugs the mean and
+standard deviation of the data in a leaf into a normal distribution,
+which is then truncated to the leaf's bounds. Truncation pulls the mean
+towards the center of the leaf and reduces the variance, so the leaf's
+distribution does not have the moments of its data. With
+`match_moments = TRUE`, location and scale are chosen such that it does.
+If the data vary more than any truncated normal on the leaf can, only
+the mean is matched. This mostly helps for skewed or bounded features in
+combination with finite bounds, where means of synthetic data get closer
+to those of the original data. It can reduce the fit for approximately
+Gaussian data with many features. `mu` and `sigma` in the output then
+are only parameters of the untruncated normal and can lie far outside
+the leaf, and the additional column `leaf_mean` holds the mean of the
+data in the leaf.
 
 Though `forde` was designed to take an adversarial random forest as
 input, the function's first argument can in principle be any object of

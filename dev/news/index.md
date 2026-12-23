@@ -84,6 +84,15 @@
   process since mirai is not fork-safe. Forked children now ignore the
   parent’s daemons and use the `foreach` path; forcing
   `options(arf.backend = "mirai")` there errors with an explanation
+- New argument `match_moments` for
+  [`forde()`](https://bips-hb.github.io/arf/dev/reference/forde.md):
+  with `TRUE`, truncated normal leaf parameters are chosen such that the
+  truncated distribution has the mean and variance of the data in the
+  leaf. By default, they are the mean and standard deviation of the
+  leaf’s data, and truncation then shifts the mean and shrinks the
+  variance. Matching mostly helps for skewed or bounded features with
+  finite bounds, and can hurt for approximately Gaussian data with many
+  features, so it is off by default.
 - [`forge()`](https://bips-hb.github.io/arf/dev/reference/forge.md)
   draws truncated normal values with its own log-scale inverse-CDF
   sampler, which stays exact far in the tails. truncnorm moves from

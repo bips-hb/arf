@@ -53,7 +53,8 @@
 <span>  finite_bounds <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"no"</span>, <span class="st">"local"</span>, <span class="st">"global"</span><span class="op">)</span>,</span>
 <span>  alpha <span class="op">=</span> <span class="fl">0</span>,</span>
 <span>  epsilon <span class="op">=</span> <span class="fl">0</span>,</span>
-<span>  parallel <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  parallel <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  match_moments <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -110,6 +111,14 @@ upper bounds is expanded by a factor of <code>1 + epsilon</code>.</p></dd>
 backend (<code>doParallel</code>, <code>doFuture</code>) or active <code>mirai</code>
 daemons. See <code><a href="arf-options.html">arf-options</a></code>.</p></dd>
 
+
+<dt id="arg-match-moments">match_moments<a class="anchor" aria-label="anchor" href="#arg-match-moments"></a></dt>
+<dd><p>Choose the truncated normal parameters such that the
+truncated distribution has the mean and variance of the data in the leaf?
+If <code>FALSE</code> (the default), the leaf's mean and standard deviation are
+used as location and scale of the normal distribution before truncation.
+Only applies to <code>family = "truncnorm"</code>. See Details.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -129,6 +138,19 @@ continuous features. The result is a probabilistic circuit, stored as a
 <p>Currently, <code>forde</code> only provides support for a limited number of
 distributional families: truncated normal or uniform for continuous data,
 and multinomial for discrete data.</p>
+<p>With <code>family = "truncnorm"</code>, <code>forde</code> by default plugs the mean and
+standard deviation of the data in a leaf into a normal distribution, which is
+then truncated to the leaf's bounds. Truncation pulls the mean towards the
+center of the leaf and reduces the variance, so the leaf's distribution does
+not have the moments of its data. With <code>match_moments = TRUE</code>, location
+and scale are chosen such that it does. If the data vary more than any
+truncated normal on the leaf can, only the mean is matched. This mostly helps
+for skewed or bounded features in combination with finite bounds, where means
+of synthetic data get closer to those of the original data. It can reduce the
+fit for approximately Gaussian data with many features. <code>mu</code> and
+<code>sigma</code> in the output then are only parameters of the untruncated normal
+and can lie far outside the leaf, and the additional column <code>leaf_mean</code>
+holds the mean of the data in the leaf.</p>
 <p>Though <code>forde</code> was designed to take an adversarial random forest as
 input, the function's first argument can in principle be any object of class
 <code>ranger</code>. This allows users to test performance with alternative
