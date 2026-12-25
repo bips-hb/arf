@@ -211,6 +211,23 @@ test_that("moment matching keeps the mean where the interval is too short for th
   expect_equal(d, rep(1, 3), tolerance = 1e-3)
 })
 
+test_that("moment matching finds solutions with a mean close to a bound or an sd close to the limit", {
+  # The first Newton step for these goes to a very large sigma
+  m <- c(0.926113174, 0.001973328, 0.838310299)
+  s <- c(0.0582045, 0.001923801, 0.156454018)
+  fit <- arf_match_truncnorm(rep(0, 3), rep(1, 3), m, s)
+  sd_fit <- vapply(
+    1:3,
+    function(i) {
+      f <- function(x) (x - m[i])^2 * exp(arf_log_dtruncnorm(x, 0, 1, fit$mu[i], fit$sigma[i]))
+      sqrt(stats::integrate(f, 0, 1, rel.tol = 1e-10, subdivisions = 1000)$value)
+    },
+    numeric(1)
+  )
+  expect_lt(max(abs(sd_fit / s - 1)), 1e-4)
+  expect_lt(max(abs(arf_etruncnorm(0, 1, fit$mu, fit$sigma) - m) / s), 1e-4)
+})
+
 test_that("moment matching leaves a mean on a bound alone", {
   fit <- arf_match_truncnorm(c(0, 0), c(1, 1), c(0, 1), c(0.2, 0.2))
   expect_identical(fit, list(mu = c(0, 1), sigma = c(0.2, 0.2)))

@@ -318,10 +318,16 @@ static void match_std(double a, double b, double *mu, double *sigma) {
       double det = h11 * h22 - h12 * h12;
       if (!(det > 0)) break; /* rounding, only close to the limit */
       double d1 = (h22 * g1 - h12 * g2) / det, d2 = (h11 * g2 - h12 * g1) / det, step = 1;
+      if (e2 + d2 > e2 / 4) {
+        /* Let sigma at most double, with the best eta1 for that. Larger steps
+         * can land where the variance has lost its digits, and shortening both
+         * parts would leave the mean behind. */
+        d2 = -0.75 * e2;
+        d1 = (g1 - h12 * d2) / h11;
+      }
       int ok = 0;
       for (int h = 0; h < 40 && !ok; h++, step /= 2) {
         double n1 = e1 + step * d1, n2 = e2 + step * d2;
-        if (n2 >= 0) continue;
         moments_t nm = tn_moments(a, b, -n1 / (2 * n2), sqrt(-1 / (2 * n2)));
         double nll = n2 - nm.logA;
         if (R_FINITE(nll) && nll >= ll - 1e-12) {
@@ -332,7 +338,7 @@ static void match_std(double a, double b, double *mu, double *sigma) {
           ok = 1;
         }
       }
-      if (!ok || -1 / (2 * e2) > smax * smax) break;
+      if (!ok) break;
     }
     *mu = -e1 / (2 * e2);
     *sigma = sqrt(-1 / (2 * e2));
